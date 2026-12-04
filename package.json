@@ -2,6 +2,10 @@
 	"name": "message-assistant",
 	"version": "0.0.1",
 	"description": "Message Assistant - a menu bar writing assistant for grammar and answers.",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/beecode-rs/message-assistant.git"
+	},
 	"license": "MIT",
 	"author": "milosbugarinovic",
 	"type": "module",
@@ -17,6 +21,7 @@
 		"dist-linux": "electron-vite build && electron-builder --linux --publish never",
 		"dist-mac": "electron-vite build && electron-builder --mac --publish never",
 		"dist-win": "electron-vite build && electron-builder --win --publish never",
+		"init": "pnpm install",
 		"lint": "pnpm run lint:prettier && pnpm run lint:eslint && pnpm run lint:json",
 		"lint-fix": "pnpm run lint-fix-prettier && pnpm run lint-fix-eslint && pnpm run lint-fix-json",
 		"lint-fix-eslint": "eslint ./ --fix",
@@ -25,7 +30,7 @@
 		"lint:eslint": "eslint ./ --quiet --no-error-on-unmatched-pattern",
 		"lint:json": "pnpm run lint-fix-json -c",
 		"lint:prettier": "prettier --check '{**/*,*}.{js,ts,jsx,tsx,cjs,cts,mjs,mts,html}'",
-		"pack:dir": "electron-vite build && electron-builder --dir --publish never",
+		"pack:dir": "electron-vite build && electron-builder --dir --publish never -c.productName=\"Message Assistant (dev)\"",
 		"postinstall": "node resource/script/install-electron.cjs",
 		"preinstall": "node -e \"if(!/pnpm/.test(process.env.npm_execpath||'')){console.error('This project uses pnpm only. Run: pnpm install');process.exit(1)}\"",
 		"preview": "electron-vite preview",

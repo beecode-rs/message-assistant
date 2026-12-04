@@ -1,22 +1,18 @@
+/**
+ * Removes Message Assistant's user data folder (settings, including saved
+ * provider API keys, for both the installed app and the `dev` profile used by
+ * `pnpm dev`). Quit the app before running: pnpm clean-app-cache
+ */
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const APP_NAME = 'Text Lantern'
-const projectRoot = path.resolve(__dirname, '..', '..')
+const APP_NAME = 'Message Assistant'
 
 class CleanAppCache {
   clean = () => {
     const appDataDir = this._resolveAppDataDir()
-    const cleanTargets = [
-      { label: 'app data', dirPath: path.join(appDataDir, APP_NAME) },
-      { label: 'voice models', dirPath: path.join(projectRoot, 'models') },
-      { label: 'piper venv', dirPath: path.join(projectRoot, 'bin', 'venv') },
-    ]
-
-    cleanTargets.forEach((cleanTarget) => {
-      return this._removeCleanTarget(cleanTarget)
-    })
+    this._removeCleanTarget({ dirPath: path.join(appDataDir, APP_NAME), label: 'app data' })
   }
 
   _resolveAppDataDir = () => {
@@ -41,8 +37,8 @@ class CleanAppCache {
       fs.rmSync(params.dirPath, { recursive: true, force: true })
       console.log(`removed ${params.label}: ${params.dirPath}`)
     } catch (error) {
-      console.error(`failed to remove ${params.label}: ${params.dirPath} — ${error.message}`)
-      console.error('Is the app still running? Quit it and re-run pnpm run clean-app-cache.')
+      console.error(`failed to remove ${params.label}: ${params.dirPath}: ${error.message}`)
+      console.error('Is the app still running? Quit it and re-run pnpm clean-app-cache.')
       process.exitCode = 1
     }
   }

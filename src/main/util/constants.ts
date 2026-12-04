@@ -95,7 +95,7 @@ export const constant = singletonPattern(() => {
     },
     update: {
       checkTimeoutMs: 10000,
-      latestReleaseApiUrl: 'https://api.github.com/repos/PLACEHOLDER/message-assistant/releases/latest',
+      latestReleaseApiUrl: 'https://api.github.com/repos/beecode-rs/message-assistant/releases/latest',
     },
   })
 })
