@@ -1,0 +1,69 @@
+@import 'tailwindcss';
+
+/* Calm Teal palette: teal brand anchor, amber accent energy, soft aqua
+   support. Tokens live in @theme so Tailwind generates the matching utilities
+   (bg-background, text-text, border-mid-gray, bg-logo-primary, text-accent…),
+   and we override the same CSS variables for dark mode. */
+@theme {
+  --color-text: #10201C;          /* Deep Teal Ink: high-contrast text */
+  --color-background: #F4F7F5;    /* Soft Mint White: clean light surfaces */
+  --color-background-ui: #134E4A; /* Deep Teal: colored-surface panels */
+  --color-logo-primary: #0F766E;  /* Teal 700: brand anchor & actions */
+  --color-logo-stroke: #F4F7F5;   /* Soft Mint White: text on teal */
+  --color-accent: #F59E0B;        /* Amber 500: energy / highlights */
+  --color-lavender: #2DD4BF;      /* Teal 400: support, used sparingly */
+  --color-mid-gray: #64757B;      /* Cool slate: borders & subtle surfaces */
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica,
+    Arial, sans-serif;
+}
+
+.dark {
+  --color-text: #F4F7F5;
+  --color-background: #101816;
+  --color-background-ui: #115E59; /* lifted teal, separates from dark bg */
+  --color-logo-primary: #5EEAD4;  /* Teal 300: accessible primary in dark */
+  --color-logo-stroke: #101816;   /* dark text on the light teal primary */
+  --color-accent: #FBBF24;        /* Amber 400: brighter accent in dark */
+  --color-lavender: #99F6E4;      /* brighter aqua for dark surfaces */
+  --color-mid-gray: #7C8B90;      /* lighter slate for borders in dark */
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-background);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+
+/* The content area may select text (model names, logs). */
+.selectable {
+  user-select: text;
+}
+
+/* Slim scrollbars to match the minimal macOS look. */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--color-mid-gray) 40%, transparent);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Top strip acts as the draggable title bar (Electron). */
+.app-region-drag {
+  -webkit-app-region: drag;
+}

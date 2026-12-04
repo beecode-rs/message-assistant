@@ -1,0 +1,52 @@
+appId: com.message-assistant.app
+productName: Message Assistant
+directories:
+  output: dist
+files:
+  - out/**
+  - resource/icon.png
+  - build/icons/256x256.png
+  - build/icons/512x512.png
+asar: true
+# Gives the macOS main executable a unique Mach-O UUID before signing. Electron's stub
+# executable shares its UUID with every app on the same Electron version, and macOS
+# Local Network privacy keys off that UUID, so a granted toggle never took effect.
+afterPack: resource/script/after-pack.cjs
+mac:
+  category: public.app-category.utilities
+  # Ad-hoc sign ("-") so the bundle gets a real code identity
+  # (com.message-assistant.app, Info.plist bound, resources sealed). With no signature
+  # macOS sees the process as "Electron" and never matches the Accessibility
+  # grant made in System Settings. Hardened runtime is off because it is only
+  # needed for notarization and breaks library validation under ad-hoc signing.
+  identity: '-'
+  hardenedRuntime: false
+  extendInfo:
+    NSAppleEventsUsageDescription: Message Assistant uses System Events to copy the selected text so it can check it or answer it.
+    # macOS Local Network privacy key. The app connects to a user-configured LLM
+    # server that often lives on the LAN (e.g. Ollama at http://ai-box.lan:11434);
+    # without this key macOS never shows the Local Network prompt and silently
+    # blocks LAN requests even when the toggle exists in Privacy & Security.
+    # Ad-hoc signing means each release is a new identity, so users may need to
+    # re-allow it after updates (see README).
+    NSLocalNetworkUsageDescription: Message Assistant needs local network access so it can reach the LLM server configured in Settings, for example an Ollama instance on your network.
+  target:
+    - target: dmg
+      arch:
+        - universal
+  artifactName: Message-Assistant-${version}-${arch}.dmg
+linux:
+  category: Utility
+  maintainer: milosbugarinovic
+  executableName: message-assistant
+  target:
+    - AppImage
+    - deb
+appImage:
+  artifactName: Message-Assistant-${version}.${ext}
+deb:
+  artifactName: message-assistant_${version}_${arch}.deb
+win:
+  artifactName: Message-Assistant-Setup-${version}.${ext}
+  target:
+    - nsis

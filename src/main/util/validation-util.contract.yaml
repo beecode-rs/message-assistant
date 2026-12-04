@@ -1,0 +1,58 @@
+subject: ValidationUtil
+module: ./validation-util.ts
+subjectType: class
+constructor:
+  terms:
+    - params: []
+      result: {}
+methods:
+  parse:
+    terms:
+      # a valid payload comes back typed and unchanged
+      - constructorParams: []
+        params:
+          - schema: __import__:./__tests__/validation-util-fixture.ts:providerIdPayloadSchema
+            value:
+              providerId: p1
+        result:
+          providerId: p1
+      # unknown keys are stripped rather than passed through
+      - constructorParams: []
+        params:
+          - schema: __import__:./__tests__/validation-util-fixture.ts:providerIdPayloadSchema
+            value:
+              extra: true
+              providerId: p1
+        result:
+          providerId: p1
+      # a schema default fills in a missing payload
+      - constructorParams: []
+        params:
+          - schema: __import__:./__tests__/validation-util-fixture.ts:recheckPayloadSchema
+            value: !undefined
+        result: {}
+      # optional keys may be present
+      - constructorParams: []
+        params:
+          - schema: __import__:./__tests__/validation-util-fixture.ts:recheckPayloadSchema
+            value:
+              text: Hello
+        result:
+          text: Hello
+      # oops: an empty required string, a missing required key, and a payload of the wrong type
+      - constructorParams: []
+        params:
+          - schema: __import__:./__tests__/validation-util-fixture.ts:providerIdPayloadSchema
+            value:
+              providerId: ''
+        error: 'Invalid payload: providerId: too_small'
+      - constructorParams: []
+        params:
+          - schema: __import__:./__tests__/validation-util-fixture.ts:providerIdPayloadSchema
+            value: {}
+        error: 'Invalid payload: providerId: invalid_type'
+      - constructorParams: []
+        params:
+          - schema: __import__:./__tests__/validation-util-fixture.ts:providerIdPayloadSchema
+            value: p1
+        error: 'Invalid payload: invalid_type'

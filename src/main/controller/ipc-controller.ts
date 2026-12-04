@@ -1,0 +1,256 @@
+import { type BrowserWindow, ipcMain, shell } from 'electron'
+import { z } from 'zod'
+
+import { askServiceSingleton } from '#src/main/business/service/ask-service'
+import { grammarServiceSingleton } from '#src/main/business/service/grammar-service'
+import { LlmProviderService } from '#src/main/business/service/llm-provider-service'
+import { permissionServiceSingleton } from '#src/main/business/service/permission-service'
+import { updateServiceSingleton } from '#src/main/business/service/update-service'
+import { settingsDalSingleton } from '#src/main/dal/settings-dal'
+import { shortcutsSingleton } from '#src/main/lib/shortcuts'
+import { traySingleton } from '#src/main/lib/tray'
+import { constant } from '#src/main/util/constants'
+import { ValidationUtil } from '#src/main/util/validation-util'
+import {
+  type AskStatusEvent,
+  AskTone,
+  type GrammarCheckStatusEvent,
+  MacPermission,
+  type Settings,
+  type UpdateDownloadProgress,
+  type UpdateStatus,
+} from '#src/shared/types'
+
+const askRegeneratePayloadSchema = z
+  .object({
+    intent: z.string().optional(),
+    modelReference: z.string().optional(),
+    tone: z.enum(AskTone).optional(),
+  })
+  .default({})
+
+const grammarRecheckPayloadSchema = z
+  .object({
+    modelReference: z.string().optional(),
+    text: z.string().optional(),
+  })
+  .default({})
+
+const grammarSetIssueIgnoredPayloadSchema = z.object({
+  isIgnored: z.boolean(),
+  issueIndex: z.number().int().nonnegative(),
+})
+
+const listModelsPayloadSchema = z.object({
+  providerId: z.string().min(1),
+})
+
+const openMacSettingsPanePayloadSchema = z.enum(MacPermission)
+
+const handledChannels = [
+  'settings:get',
+  'settings:update',
+  'ask:ask',
+  'ask:cancel',
+  'ask:regenerate',
+  'ask:getStatus',
+  'ask:getLastResult',
+  'grammar:check',
+  'grammar:cancel',
+  'grammar:recheck',
+  'grammar:getStatus',
+  'grammar:getLastResult',
+  'grammar:setIssueIgnored',
+  'llm:listModels',
+  'shortcuts:reregister',
+  'app:showSettings',
+  'permissions:openMacSettingsPane',
+  'permissions:checkMac',
+  'permissions:resetMac',
+  'update:getStatus',
+  'update:check',
+  'update:download',
+  'update:restart',
+]
+
+let teardownFns: (() => void)[] = []
+
+export const ipcController = {
+  register(params: {
+    getAskWindow?: () => BrowserWindow | null
+    getGrammarWindow: () => BrowserWindow | null
+    getWindow: () => BrowserWindow | null
+  }): void {
+    const send = (channel: string, ...args: unknown[]): void => {
+      params.getWindow()?.webContents.send(channel, ...args)
+    }
+    const sendToEachWindow = (channel: string, payload: unknown): void => {
+      const windows = [params.getWindow(), params.getGrammarWindow(), params.getAskWindow?.()]
+      windows.forEach((win) => {
+        win?.webContents.send(channel, payload)
+      })
+    }
+
+    ipcMain.handle('settings:get', () => {
+      return settingsDalSingleton().get()
+    })
+    ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => {
+      return settingsDalSingleton().update({ patch })
+    })
+
+    ipcMain.handle('ask:ask', () => {
+      void askServiceSingleton().ask()
+
+      return true
+    })
+    ipcMain.handle('ask:cancel', () => {
+      askServiceSingleton().cancel()
+
+      return true
+    })
+    ipcMain.handle('ask:regenerate', (_e, payload: unknown) => {
+      askServiceSingleton().regenerate(
+        new ValidationUtil().parse({ schema: askRegeneratePayloadSchema, value: payload }),
+      )
+
+      return true
+    })
+    ipcMain.handle('ask:getStatus', () => {
+      return askServiceSingleton().getStatus()
+    })
+    ipcMain.handle('ask:getLastResult', () => {
+      return askServiceSingleton().getLastResult()
+    })
+
+    ipcMain.handle('permissions:openMacSettingsPane', async (_e, payload: unknown) => {
+      if (process.platform !== 'darwin') {
+        return false
+      }
+      const pane = new ValidationUtil().parse({ schema: openMacSettingsPanePayloadSchema, value: payload })
+      const paneUrls: Record<MacPermission, string> = {
+        [MacPermission.ACCESSIBILITY]: constant().macPermissions.accessibilitySettingsUrl,
+        [MacPermission.AUTOMATION]: constant().macPermissions.automationSettingsUrl,
+      }
+      await shell.openExternal(paneUrls[pane])
+
+      return true
+    })
+
+    ipcMain.handle('permissions:checkMac', () => {
+      return permissionServiceSingleton().checkMacPermissions()
+    })
+    ipcMain.handle('permissions:resetMac', () => {
+      return permissionServiceSingleton().resetMacPermissions()
+    })
+
+    ipcMain.handle('grammar:check', () => {
+      void grammarServiceSingleton().checkSelection()
+
+      return true
+    })
+    ipcMain.handle('grammar:cancel', () => {
+      grammarServiceSingleton().cancel()
+
+      return true
+    })
+    ipcMain.handle('grammar:recheck', (_e, payload: unknown) => {
+      grammarServiceSingleton().recheck(
+        new ValidationUtil().parse({ schema: grammarRecheckPayloadSchema, value: payload }),
+      )
+
+      return true
+    })
+    ipcMain.handle('grammar:getStatus', () => {
+      return grammarServiceSingleton().getStatus()
+    })
+    ipcMain.handle('grammar:getLastResult', () => {
+      return grammarServiceSingleton().getLastResult()
+    })
+    ipcMain.handle('grammar:setIssueIgnored', (_e, payload: unknown) => {
+      return grammarServiceSingleton().setIssueIgnored(
+        new ValidationUtil().parse({ schema: grammarSetIssueIgnoredPayloadSchema, value: payload }),
+      )
+    })
+    ipcMain.handle('llm:listModels', (_e, payload: unknown) => {
+      return new LlmProviderService().listModels(
+        new ValidationUtil().parse({ schema: listModelsPayloadSchema, value: payload }),
+      )
+    })
+
+    ipcMain.handle('shortcuts:reregister', () => {
+      shortcutsSingleton().registerAll()
+
+      return true
+    })
+    ipcMain.handle('app:showSettings', () => {
+      const win = params.getWindow()
+      if (win) {
+        win.show()
+        win.focus()
+      }
+    })
+
+    ipcMain.handle('update:getStatus', () => {
+      return updateServiceSingleton().getStatus()
+    })
+    ipcMain.handle('update:check', () => {
+      return updateServiceSingleton().checkNow()
+    })
+    ipcMain.handle('update:download', () => {
+      return updateServiceSingleton().downloadLatest()
+    })
+    ipcMain.handle('update:restart', () => {
+      updateServiceSingleton().relaunchForUpdate()
+
+      return true
+    })
+
+    const onGrammarStatus = (s: GrammarCheckStatusEvent): void => {
+      sendToEachWindow('grammar:status', s)
+    }
+    grammarServiceSingleton().events.on('status', onGrammarStatus)
+
+    const onAskStatus = (s: AskStatusEvent): void => {
+      sendToEachWindow('ask:status', s)
+    }
+    askServiceSingleton().events.on('status', onAskStatus)
+
+    const unsubscribeSettingsChanged = settingsDalSingleton().onChange(() => {
+      shortcutsSingleton().registerAll()
+      traySingleton().refreshMenu()
+      sendToEachWindow('settings:changed', settingsDalSingleton().get())
+    })
+
+    const onUpdateChanged = (status: UpdateStatus): void => {
+      send('update:changed', status)
+    }
+    const unsubscribeUpdateChanged = updateServiceSingleton().onChange(onUpdateChanged)
+
+    const onUpdateDownloadChanged = (progress: UpdateDownloadProgress): void => {
+      send('update:downloadChanged', progress)
+    }
+    const unsubscribeUpdateDownloadChanged = updateServiceSingleton().onDownloadChange(onUpdateDownloadChanged)
+
+    teardownFns = [
+      () => {
+        askServiceSingleton().events.off('status', onAskStatus)
+      },
+      () => {
+        grammarServiceSingleton().events.off('status', onGrammarStatus)
+      },
+      unsubscribeSettingsChanged,
+      unsubscribeUpdateChanged,
+      unsubscribeUpdateDownloadChanged,
+    ]
+  },
+
+  unregister(): void {
+    handledChannels.forEach((channel) => {
+      ipcMain.removeHandler(channel)
+    })
+    teardownFns.forEach((teardownFn) => {
+      teardownFn()
+    })
+    teardownFns = []
+  },
+}
