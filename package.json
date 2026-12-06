@@ -1,6 +1,6 @@
 {
 	"name": "message-assistant",
-	"version": "0.0.1",
+	"version": "0.1.0",
 	"description": "Message Assistant - a menu bar writing assistant for grammar and answers.",
 	"repository": {
 		"type": "git",
