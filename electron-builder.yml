@@ -37,6 +37,12 @@ mac:
   extraResources:
     - from: build/llama-cpp
       to: llama-cpp
+  # The engine is the Apple Silicon build (see resource/script/install-llama-cpp.cjs), so
+  # the x64 and arm64 halves of the universal build receive byte-for-byte the same arm64
+  # Mach-O files. @electron/universal refuses to merge such files unless they match this
+  # rule, and then ships them as is. That is safe: the Local provider is not offered on
+  # Intel Macs (LocalPlatformUtil), so the x64 slice never runs the engine.
+  x64ArchFiles: 'Contents/Resources/llama-cpp/**'
   target:
     - target: dmg
       arch:
