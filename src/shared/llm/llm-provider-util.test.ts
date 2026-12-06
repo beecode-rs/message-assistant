@@ -2,9 +2,9 @@
 // Covers: the "providerName/modelId" model reference (build, parse, allowed listing and
 // allow-list check), effective model resolution (requested model over the default), provider
 // lookup by id and by name, provider kinds (labels, default base URLs, named endpoints, API key
-// use, the context length that Ollama and Mac native have: presence, where it is stored, resolved
+// use, the context length that Ollama and Local have: presence, where it is stored, resolved
 // value and bounds, and the thinking switch: which kinds have one and its resolved value), the
-// Mac native kind (its idle time and its context length: presence, resolved value, bounds, and the
+// Local kind (its idle time and its context length: presence, resolved value, bounds, and the
 // setters that keep the value already stored next to it), and the provider name rules (valid
 // characters, uniqueness, numbered suggestions). This is a Vitest fallback because contract yaml
 // cannot load this module: the contract runner imports its subject through Node's native loader,
@@ -16,9 +16,9 @@ import {
   CONTEXT_TOKENS_DEFAULT,
   CONTEXT_TOKENS_MAX,
   CONTEXT_TOKENS_MIN,
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
+  LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT,
+  LOCAL_IDLE_UNLOAD_SECONDS_MAX,
+  LOCAL_IDLE_UNLOAD_SECONDS_MIN,
 } from '#src/shared/llm/llm-defaults'
 import { LlmProviderUtil } from '#src/shared/llm/llm-provider-util'
 import { type LlmProviderSettings, LlmProviderEndpoint, LlmProviderKind } from '#src/shared/types'
@@ -167,10 +167,10 @@ describe('LlmProviderUtil provider kind', () => {
     expect(util.hasApiKey({ kind: LlmProviderKind.OLLAMA })).toBe(false)
   })
 
-  it('offers a context length to the local kinds only, Ollama and Mac native', () => {
+  it('offers a context length to the local kinds only, Ollama and Local', () => {
     const util = new LlmProviderUtil()
 
-    expect(util.hasContextTokens({ kind: LlmProviderKind.MAC_NATIVE })).toBe(true)
+    expect(util.hasContextTokens({ kind: LlmProviderKind.LOCAL })).toBe(true)
     expect(util.hasContextTokens({ kind: LlmProviderKind.OLLAMA })).toBe(true)
     expect(util.hasContextTokens({ kind: LlmProviderKind.ANTHROPIC })).toBe(false)
     expect(util.hasContextTokens({ kind: LlmProviderKind.Z_AI })).toBe(false)
@@ -215,36 +215,36 @@ describe('LlmProviderUtil provider kind', () => {
 
   it('stores a context length where the kind of the provider keeps it, next to what is already there', () => {
     const util = new LlmProviderUtil()
-    const macNative = provider({
-      kind: LlmProviderKind.MAC_NATIVE,
-      macNative: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 300 },
+    const local = provider({
+      kind: LlmProviderKind.LOCAL,
+      local: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 300 },
       name: 'This Mac',
     })
 
     expect(util.withContextTokens({ contextTokens: 4096, provider: provider() })).toEqual(
       provider({ ollama: { contextTokens: 4096 } }),
     )
-    expect(util.withContextTokens({ contextTokens: 4096, provider: macNative })).toEqual({
-      ...macNative,
-      macNative: { contextTokens: 4096, idleUnloadSeconds: 300 },
+    expect(util.withContextTokens({ contextTokens: 4096, provider: local })).toEqual({
+      ...local,
+      local: { contextTokens: 4096, idleUnloadSeconds: 300 },
     })
-    expect(util.withIdleUnloadSeconds({ idleUnloadSeconds: 120, provider: macNative })).toEqual({
-      ...macNative,
-      macNative: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 120 },
+    expect(util.withIdleUnloadSeconds({ idleUnloadSeconds: 120, provider: local })).toEqual({
+      ...local,
+      local: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 120 },
     })
   })
 
-  it('fills the default of the other setting into a Mac native provider that has none yet', () => {
+  it('fills the default of the other setting into a Local provider that has none yet', () => {
     const util = new LlmProviderUtil()
-    const macNative = provider({ kind: LlmProviderKind.MAC_NATIVE, name: 'This Mac' })
+    const local = provider({ kind: LlmProviderKind.LOCAL, name: 'This Mac' })
 
-    expect(util.withContextTokens({ contextTokens: 4096, provider: macNative })).toEqual({
-      ...macNative,
-      macNative: { contextTokens: 4096, idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT },
+    expect(util.withContextTokens({ contextTokens: 4096, provider: local })).toEqual({
+      ...local,
+      local: { contextTokens: 4096, idleUnloadSeconds: LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT },
     })
-    expect(util.withIdleUnloadSeconds({ idleUnloadSeconds: 120, provider: macNative })).toEqual({
-      ...macNative,
-      macNative: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 120 },
+    expect(util.withIdleUnloadSeconds({ idleUnloadSeconds: 120, provider: local })).toEqual({
+      ...local,
+      local: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 120 },
     })
   })
 
@@ -390,50 +390,50 @@ describe('LlmProviderUtil provider name', () => {
   })
 })
 
-describe('LlmProviderUtil Mac native kind', () => {
-  const macNativeProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
-    return provider({ kind: LlmProviderKind.MAC_NATIVE, name: 'This Mac', ...overrides })
+describe('LlmProviderUtil Local kind', () => {
+  const localProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
+    return provider({ kind: LlmProviderKind.LOCAL, name: 'This Mac', ...overrides })
   }
 
-  it('lists the Mac native kind only while the Mac supports it, between Anthropic and Ollama', () => {
+  it('lists the Local kind only while the computer supports it, between Anthropic and Ollama', () => {
     const util = new LlmProviderUtil()
 
-    expect(util.listProviderKinds({ isMacNativeSupported: false })).toEqual([
+    expect(util.listProviderKinds({ isLocalSupported: false })).toEqual([
       LlmProviderKind.ANTHROPIC,
       LlmProviderKind.OLLAMA,
       LlmProviderKind.Z_AI,
     ])
-    expect(util.listProviderKinds({ isMacNativeSupported: true })).toEqual([
+    expect(util.listProviderKinds({ isLocalSupported: true })).toEqual([
       LlmProviderKind.ANTHROPIC,
-      LlmProviderKind.MAC_NATIVE,
+      LlmProviderKind.LOCAL,
       LlmProviderKind.OLLAMA,
       LlmProviderKind.Z_AI,
     ])
   })
 
-  it('names the Mac native kind and gives it no base URL and no API key', () => {
+  it('names the Local kind and gives it no base URL and no API key', () => {
     const util = new LlmProviderUtil()
 
-    expect(util.getProviderKindLabel({ kind: LlmProviderKind.MAC_NATIVE })).toBe('Mac native')
-    expect(util.getDefaultBaseUrl({ kind: LlmProviderKind.MAC_NATIVE })).toBe('')
-    expect(util.hasApiKey({ kind: LlmProviderKind.MAC_NATIVE })).toBe(false)
+    expect(util.getProviderKindLabel({ kind: LlmProviderKind.LOCAL })).toBe('Local')
+    expect(util.getDefaultBaseUrl({ kind: LlmProviderKind.LOCAL })).toBe('')
+    expect(util.hasApiKey({ kind: LlmProviderKind.LOCAL })).toBe(false)
   })
 
-  it('resolves the stored context length of a Mac native provider, and the default for one that has none', () => {
+  it('resolves the stored context length of a Local provider, and the default for one that has none', () => {
     const util = new LlmProviderUtil()
 
-    expect(util.resolveContextTokens({ provider: macNativeProvider() })).toBe(CONTEXT_TOKENS_DEFAULT)
+    expect(util.resolveContextTokens({ provider: localProvider() })).toBe(CONTEXT_TOKENS_DEFAULT)
     expect(
       util.resolveContextTokens({
-        provider: macNativeProvider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 300 } }),
+        provider: localProvider({ local: { contextTokens: 4096, idleUnloadSeconds: 300 } }),
       }),
     ).toBe(4096)
   })
 
-  it('offers the idle unload seconds to the Mac native kind only', () => {
+  it('offers the idle unload seconds to the Local kind only', () => {
     const util = new LlmProviderUtil()
 
-    expect(util.hasIdleUnloadSeconds({ kind: LlmProviderKind.MAC_NATIVE })).toBe(true)
+    expect(util.hasIdleUnloadSeconds({ kind: LlmProviderKind.LOCAL })).toBe(true)
     expect(util.hasIdleUnloadSeconds({ kind: LlmProviderKind.ANTHROPIC })).toBe(false)
     expect(util.hasIdleUnloadSeconds({ kind: LlmProviderKind.OLLAMA })).toBe(false)
     expect(util.hasIdleUnloadSeconds({ kind: LlmProviderKind.Z_AI })).toBe(false)
@@ -442,12 +442,10 @@ describe('LlmProviderUtil Mac native kind', () => {
   it('resolves the stored idle unload seconds, and the default for a provider that has none', () => {
     const util = new LlmProviderUtil()
 
-    expect(util.resolveIdleUnloadSeconds({ provider: macNativeProvider() })).toBe(
-      MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
-    )
+    expect(util.resolveIdleUnloadSeconds({ provider: localProvider() })).toBe(LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT)
     expect(
       util.resolveIdleUnloadSeconds({
-        provider: macNativeProvider({ macNative: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 300 } }),
+        provider: localProvider({ local: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 300 } }),
       }),
     ).toBe(300)
   })
@@ -455,31 +453,27 @@ describe('LlmProviderUtil Mac native kind', () => {
   it('clamps idle unload seconds into the allowed range and passes one inside it unchanged', () => {
     const util = new LlmProviderUtil()
 
-    expect(util.clampIdleUnloadSeconds({ seconds: 0 })).toBe(MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN)
-    expect(util.clampIdleUnloadSeconds({ seconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN - 1 })).toBe(
-      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
+    expect(util.clampIdleUnloadSeconds({ seconds: 0 })).toBe(LOCAL_IDLE_UNLOAD_SECONDS_MIN)
+    expect(util.clampIdleUnloadSeconds({ seconds: LOCAL_IDLE_UNLOAD_SECONDS_MIN - 1 })).toBe(
+      LOCAL_IDLE_UNLOAD_SECONDS_MIN,
     )
-    expect(util.clampIdleUnloadSeconds({ seconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN })).toBe(
-      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
-    )
+    expect(util.clampIdleUnloadSeconds({ seconds: LOCAL_IDLE_UNLOAD_SECONDS_MIN })).toBe(LOCAL_IDLE_UNLOAD_SECONDS_MIN)
     expect(util.clampIdleUnloadSeconds({ seconds: 300 })).toBe(300)
-    expect(util.clampIdleUnloadSeconds({ seconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX })).toBe(
-      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
-    )
-    expect(util.clampIdleUnloadSeconds({ seconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX + 1 })).toBe(
-      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
+    expect(util.clampIdleUnloadSeconds({ seconds: LOCAL_IDLE_UNLOAD_SECONDS_MAX })).toBe(LOCAL_IDLE_UNLOAD_SECONDS_MAX)
+    expect(util.clampIdleUnloadSeconds({ seconds: LOCAL_IDLE_UNLOAD_SECONDS_MAX + 1 })).toBe(
+      LOCAL_IDLE_UNLOAD_SECONDS_MAX,
     )
   })
 
   it('accepts a whole number of idle unload seconds inside the allowed range only', () => {
     const util = new LlmProviderUtil()
 
-    expect(util.isIdleUnloadSecondsValid({ seconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN })).toBe(true)
+    expect(util.isIdleUnloadSecondsValid({ seconds: LOCAL_IDLE_UNLOAD_SECONDS_MIN })).toBe(true)
     expect(util.isIdleUnloadSecondsValid({ seconds: 300 })).toBe(true)
-    expect(util.isIdleUnloadSecondsValid({ seconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX })).toBe(true)
+    expect(util.isIdleUnloadSecondsValid({ seconds: LOCAL_IDLE_UNLOAD_SECONDS_MAX })).toBe(true)
     expect(util.isIdleUnloadSecondsValid({ seconds: 0 })).toBe(false)
-    expect(util.isIdleUnloadSecondsValid({ seconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN - 1 })).toBe(false)
-    expect(util.isIdleUnloadSecondsValid({ seconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX + 1 })).toBe(false)
+    expect(util.isIdleUnloadSecondsValid({ seconds: LOCAL_IDLE_UNLOAD_SECONDS_MIN - 1 })).toBe(false)
+    expect(util.isIdleUnloadSecondsValid({ seconds: LOCAL_IDLE_UNLOAD_SECONDS_MAX + 1 })).toBe(false)
     expect(util.isIdleUnloadSecondsValid({ seconds: 300.5 })).toBe(false)
     expect(util.isIdleUnloadSecondsValid({ seconds: Number.NaN })).toBe(false)
   })
@@ -490,7 +484,7 @@ describe('LlmProviderUtil provider thinking', () => {
     const util = new LlmProviderUtil()
 
     expect(util.hasThinking({ kind: LlmProviderKind.ANTHROPIC })).toBe(false)
-    expect(util.hasThinking({ kind: LlmProviderKind.MAC_NATIVE })).toBe(true)
+    expect(util.hasThinking({ kind: LlmProviderKind.LOCAL })).toBe(true)
     expect(util.hasThinking({ kind: LlmProviderKind.OLLAMA })).toBe(true)
     expect(util.hasThinking({ kind: LlmProviderKind.Z_AI })).toBe(true)
   })
@@ -513,6 +507,6 @@ describe('LlmProviderUtil provider thinking', () => {
 
     expect(hasEveryKindADescription).toBe(true)
     expect(util.getThinkingDescription({ kind: LlmProviderKind.Z_AI })).toContain('GLM-5.3 and newer always think')
-    expect(util.getThinkingDescription({ kind: LlmProviderKind.MAC_NATIVE })).toContain('The model is reloaded')
+    expect(util.getThinkingDescription({ kind: LlmProviderKind.LOCAL })).toContain('The model is reloaded')
   })
 })

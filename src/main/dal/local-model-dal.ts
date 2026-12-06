@@ -4,11 +4,11 @@ import path from 'node:path'
 import { pathUtil } from '#src/main/util/path-util'
 import { HuggingFaceRepoUtil } from '#src/shared/llm/hugging-face-repo-util'
 
-export type MacNativeModelManifest = { isVerified?: boolean; repoId: string; weightPath: string }
+export type LocalModelManifest = { isVerified?: boolean; repoId: string; weightPath: string }
 
-export type MacNativeStagingMarker = { repoId: string; revision: string }
+export type LocalStagingMarker = { repoId: string; revision: string }
 
-export class MacNativeModelDal {
+export class LocalModelDal {
   protected readonly _ggufExtension = '.gguf'
 
   protected readonly _manifestFileName = 'model.json'
@@ -59,7 +59,7 @@ export class MacNativeModelDal {
     return path.join(this.resolveModelPath({ modelId }), weightFileName)
   }
 
-  async readManifest(params: { modelId: string }): Promise<MacNativeModelManifest | undefined> {
+  async readManifest(params: { modelId: string }): Promise<LocalModelManifest | undefined> {
     const { modelId } = params
     const manifestPath = this._resolveManifestPath({ modelId })
     if (!fs.existsSync(manifestPath)) {
@@ -67,10 +67,10 @@ export class MacNativeModelDal {
     }
     const rawManifest = await fs.promises.readFile(manifestPath, 'utf8')
 
-    return JSON.parse(rawManifest) as MacNativeModelManifest
+    return JSON.parse(rawManifest) as LocalModelManifest
   }
 
-  async writeManifest(params: { manifest: MacNativeModelManifest; modelId: string }): Promise<void> {
+  async writeManifest(params: { manifest: LocalModelManifest; modelId: string }): Promise<void> {
     const { manifest, modelId } = params
     await fs.promises.mkdir(this.resolveModelPath({ modelId }), { recursive: true })
     await this._writeJsonFile({ filePath: this._resolveManifestPath({ modelId }), value: manifest })
@@ -180,7 +180,7 @@ export class MacNativeModelDal {
     return stats.size
   }
 
-  async readStagingMarker(params: { modelId: string }): Promise<MacNativeStagingMarker | undefined> {
+  async readStagingMarker(params: { modelId: string }): Promise<LocalStagingMarker | undefined> {
     const { modelId } = params
     const markerPath = this.resolveStagingMarkerPath({ modelId })
     if (!fs.existsSync(markerPath)) {
@@ -188,7 +188,7 @@ export class MacNativeModelDal {
     }
     const rawMarker = await fs.promises.readFile(markerPath, 'utf8')
 
-    return JSON.parse(rawMarker) as MacNativeStagingMarker
+    return JSON.parse(rawMarker) as LocalStagingMarker
   }
 
   async removeFileIfExists(params: { filePath: string }): Promise<void> {
@@ -237,13 +237,13 @@ export class MacNativeModelDal {
     })
   }
 
-  async writeStagingManifest(params: { manifest: MacNativeModelManifest; modelId: string }): Promise<void> {
+  async writeStagingManifest(params: { manifest: LocalModelManifest; modelId: string }): Promise<void> {
     const { manifest, modelId } = params
     await this.ensureDir({ dirPath: this.resolveStagingPath({ modelId }) })
     await this._writeJsonFile({ filePath: this._resolveStagingManifestPath({ modelId }), value: manifest })
   }
 
-  async writeStagingMarker(params: { marker: MacNativeStagingMarker; modelId: string }): Promise<void> {
+  async writeStagingMarker(params: { marker: LocalStagingMarker; modelId: string }): Promise<void> {
     const { marker, modelId } = params
     await this.ensureDir({ dirPath: this.resolveStagingPath({ modelId }) })
     await this._writeJsonFile({ filePath: this.resolveStagingMarkerPath({ modelId }), value: marker })

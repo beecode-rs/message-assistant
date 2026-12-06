@@ -1,5 +1,5 @@
-// Supplements: no mac-native-engine-status-line.contract.yaml exists on purpose:
-// MacNativeEngineStatusLine is a React component, which contract yaml cannot render. Covered here
+// Supplements: no local-engine-status-line.contract.yaml exists on purpose:
+// LocalEngineStatusLine is a React component, which contract yaml cannot render. Covered here
 // through a static render, the way provider-card.test.ts does it, with the store module mocked
 // because a zustand store hands a server render its initial state only. Covered: the text for each
 // state of the engine (no status yet, nothing loaded, a catalog model in memory, a model from
@@ -8,26 +8,26 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
-import { MacNativeEngineStatusLine } from '#src/renderer/src/component/settings/mac-native-engine-status-line'
-import { MAC_NATIVE_MODEL_CATALOG } from '#src/shared/llm/mac-native-model-catalog'
-import type { MacNativeEngineStatus } from '#src/shared/types'
+import { LocalEngineStatusLine } from '#src/renderer/src/component/settings/local-engine-status-line'
+import { LOCAL_MODEL_CATALOG } from '#src/shared/llm/local-model-catalog'
+import type { LocalEngineStatus } from '#src/shared/types'
 
-const engineStatusHolder = vi.hoisted(() => ({ current: null as MacNativeEngineStatus | null }))
+const engineStatusHolder = vi.hoisted(() => ({ current: null as LocalEngineStatus | null }))
 
-vi.mock('#src/renderer/src/store/mac-native-model', () => ({
-  useMacNativeModelStore: (selector: (state: { engineStatus: MacNativeEngineStatus | null }) => unknown) => {
+vi.mock('#src/renderer/src/store/local-model', () => ({
+  useLocalModelStore: (selector: (state: { engineStatus: LocalEngineStatus | null }) => unknown) => {
     return selector({ engineStatus: engineStatusHolder.current })
   },
 }))
 
-const renderStatusLine = (engineStatus: MacNativeEngineStatus | null): string => {
+const renderStatusLine = (engineStatus: LocalEngineStatus | null): string => {
   engineStatusHolder.current = engineStatus
 
-  return renderToStaticMarkup(createElement(MacNativeEngineStatusLine))
+  return renderToStaticMarkup(createElement(LocalEngineStatusLine))
 }
 
-describe('MacNativeEngineStatusLine', () => {
-  const [catalogModel] = MAC_NATIVE_MODEL_CATALOG
+describe('LocalEngineStatusLine', () => {
+  const [catalogModel] = LOCAL_MODEL_CATALOG
 
   it('renders nothing while the engine status is unknown', () => {
     expect(renderStatusLine(null)).toBe('')

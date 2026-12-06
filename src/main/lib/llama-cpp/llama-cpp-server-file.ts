@@ -16,7 +16,7 @@ export class LlamaCppServerFile {
   }
 
   resolvePath(): string {
-    const { resourcesFolderName, serverFileName } = constant().macNativeLlm
+    const { resourcesFolderName, serverFileName } = constant().localLlm
     if (app.isPackaged) {
       return path.join(process.resourcesPath, resourcesFolderName, serverFileName)
     }

@@ -1,8 +1,9 @@
-import type { MacNativeCatalogModel } from '#src/shared/types'
+import type { LocalCatalogModel } from '#src/shared/types'
 
-export const MAC_NATIVE_MODEL_CATALOG: MacNativeCatalogModel[] = [
+export const LOCAL_MODEL_CATALOG: LocalCatalogModel[] = [
   {
-    description: 'The best quality that fits an 18 GB Mac. Around 16 tokens per second on an M3 Pro.',
+    description:
+      'The best quality that fits 18 GB of memory. Around 16 tokens per second on an M3 Pro. On Linux the engine runs on the processor only, which is much slower.',
     id: 'gemma-4-12b-it-qat-q4_0',
     repoId: 'google/gemma-4-12B-it-qat-q4_0-gguf',
     sizeBytes: 6975879296,

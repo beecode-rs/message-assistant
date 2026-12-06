@@ -2,7 +2,7 @@
 // grammar-service.test.ts): LlmProviderService reads the settings DAL, which transitively
 // imports `electron`. Covered here: model listing for a configured provider (adapter built from
 // that provider's connection, the context length and the idle unload seconds included, unknown
-// provider id rejected, and for a Mac native provider the context length and the idle unload time
+// provider id rejected, and for a Local provider the context length and the idle unload time
 // it stores, with the default when it stores none), and model resolution for a run (only allowed
 // models resolve, to
 // the adapter of the named provider and the raw model id behind the "provider/model" reference,
@@ -10,7 +10,7 @@
 // switch the provider stores, off when it stores none).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT, CONTEXT_TOKENS_DEFAULT } from '#src/shared/llm/llm-defaults'
+import { LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT, CONTEXT_TOKENS_DEFAULT } from '#src/shared/llm/llm-defaults'
 import { type LlmModel, LlmProviderKind, type LlmProviderSettings, type Settings } from '#src/shared/types'
 
 const mocks = vi.hoisted(() => {
@@ -74,14 +74,14 @@ const cloudProvider = (): LlmProviderSettings => {
   })
 }
 
-const macNativeProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
+const localProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
   return {
     apiKey: '',
     allowedModels: ['gemma-4-e4b_q4_0-it'],
     baseUrl: '',
     id: 'p-native',
-    kind: LlmProviderKind.MAC_NATIVE,
-    macNative: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 120 },
+    kind: LlmProviderKind.LOCAL,
+    local: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 120 },
     name: 'On this Mac',
     ...overrides,
   }
@@ -104,7 +104,7 @@ describe('LlmProviderService.listModels', () => {
       apiKey: 'sk-test-key',
       baseUrl: '',
       contextTokens: CONTEXT_TOKENS_DEFAULT,
-      idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+      idleUnloadSeconds: LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT,
       isThinkingEnabled: false,
       kind: LlmProviderKind.ANTHROPIC,
       providerName: 'Cloud',
@@ -118,8 +118,8 @@ describe('LlmProviderService.listModels', () => {
     expect(mocks.createAdapter).not.toHaveBeenCalled()
   })
 
-  it('hands a Mac native provider its stored idle unload time', async () => {
-    mocks.settings.llmProviders = [macNativeProvider()]
+  it('hands a Local provider its stored idle unload time', async () => {
+    mocks.settings.llmProviders = [localProvider()]
     const models: LlmModel[] = [{ id: 'gemma-4-e4b_q4_0-it', name: 'gemma-4-e4b_q4_0-it' }]
     mocks.listModels.mockResolvedValue(models)
 
@@ -132,13 +132,13 @@ describe('LlmProviderService.listModels', () => {
       contextTokens: CONTEXT_TOKENS_DEFAULT,
       idleUnloadSeconds: 120,
       isThinkingEnabled: false,
-      kind: LlmProviderKind.MAC_NATIVE,
+      kind: LlmProviderKind.LOCAL,
       providerName: 'On this Mac',
     })
   })
 
-  it('hands a Mac native provider its stored context length, next to its idle unload time', async () => {
-    mocks.settings.llmProviders = [macNativeProvider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 120 } })]
+  it('hands a Local provider its stored context length, next to its idle unload time', async () => {
+    mocks.settings.llmProviders = [localProvider({ local: { contextTokens: 4096, idleUnloadSeconds: 120 } })]
 
     await new LlmProviderService().listModels({ providerId: 'p-native' })
 
@@ -147,15 +147,15 @@ describe('LlmProviderService.listModels', () => {
     )
   })
 
-  it('falls back to the default context length and idle unload time for a Mac native provider that stores none', async () => {
-    mocks.settings.llmProviders = [macNativeProvider({ macNative: undefined })]
+  it('falls back to the default context length and idle unload time for a Local provider that stores none', async () => {
+    mocks.settings.llmProviders = [localProvider({ local: undefined })]
 
     await new LlmProviderService().listModels({ providerId: 'p-native' })
 
     expect(mocks.createAdapter).toHaveBeenCalledWith(
       expect.objectContaining({
         contextTokens: CONTEXT_TOKENS_DEFAULT,
-        idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+        idleUnloadSeconds: LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT,
       }),
     )
   })
@@ -176,7 +176,7 @@ describe('LlmProviderService.resolveModel', () => {
       apiKey: 'sk-test-key',
       baseUrl: '',
       contextTokens: CONTEXT_TOKENS_DEFAULT,
-      idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+      idleUnloadSeconds: LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT,
       isThinkingEnabled: false,
       kind: LlmProviderKind.ANTHROPIC,
       providerName: 'Cloud',
@@ -191,7 +191,7 @@ describe('LlmProviderService.resolveModel', () => {
       apiKey: '',
       baseUrl: 'http://ai-box.lan:11434',
       contextTokens: CONTEXT_TOKENS_DEFAULT,
-      idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+      idleUnloadSeconds: LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT,
       isThinkingEnabled: false,
       kind: LlmProviderKind.OLLAMA,
       providerName: 'Local',
@@ -207,15 +207,15 @@ describe('LlmProviderService.resolveModel', () => {
       apiKey: '',
       baseUrl: 'http://ai-box.lan:11434',
       contextTokens: 4096,
-      idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+      idleUnloadSeconds: LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT,
       isThinkingEnabled: false,
       kind: LlmProviderKind.OLLAMA,
       providerName: 'Local',
     })
   })
 
-  it('hands a Mac native provider its stored idle unload time', () => {
-    mocks.settings.llmProviders = [macNativeProvider()]
+  it('hands a Local provider its stored idle unload time', () => {
+    mocks.settings.llmProviders = [localProvider()]
 
     const resolved = new LlmProviderService().resolveModel({ modelReference: 'On this Mac/gemma-4-e4b_q4_0-it' })
 
@@ -226,7 +226,7 @@ describe('LlmProviderService.resolveModel', () => {
       contextTokens: CONTEXT_TOKENS_DEFAULT,
       idleUnloadSeconds: 120,
       isThinkingEnabled: false,
-      kind: LlmProviderKind.MAC_NATIVE,
+      kind: LlmProviderKind.LOCAL,
       providerName: 'On this Mac',
     })
   })

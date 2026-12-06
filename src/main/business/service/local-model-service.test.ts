@@ -1,4 +1,4 @@
-// Supplements: no mac-native-model-service.contract.yaml exists on purpose. MacNativeModelService
+// Supplements: no local-model-service.contract.yaml exists on purpose. LocalModelService
 // imports `electron` transitively and drives the download through real streams and files, which
 // contract yaml cannot express. Covered here with the boundaries mocked and everything in between
 // real: the Hugging Face hub, the engine service singleton, the settings DAL, the platform check
@@ -18,20 +18,16 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { MacNativeEngineStoppedError } from '#src/main/business/service/mac-native-engine-stopped-error'
-import { MacNativeModelService } from '#src/main/business/service/mac-native-model-service'
-import {
-  MacNativeModelDal,
-  type MacNativeModelManifest,
-  type MacNativeStagingMarker,
-} from '#src/main/dal/mac-native-model-dal'
+import { LocalEngineStoppedError } from '#src/main/business/service/local-engine-stopped-error'
+import { LocalModelService } from '#src/main/business/service/local-model-service'
+import { LocalModelDal, type LocalModelManifest, type LocalStagingMarker } from '#src/main/dal/local-model-dal'
 import type { HuggingFaceRepoInfo } from '#src/main/lib/hugging-face/hugging-face-hub'
 import { HuggingFacePublicRepositoryNotFoundError } from '#src/main/lib/hugging-face/hugging-face-public-repository-not-found-error'
 import {
   type LlmProviderSettings,
   LlmProviderKind,
-  type MacNativeModel,
-  type MacNativeModelDownloadProgress,
+  type LocalModel,
+  type LocalModelDownloadProgress,
   type Settings,
 } from '#src/shared/types'
 
@@ -58,8 +54,8 @@ vi.mock('electron', () => ({
   },
 }))
 
-vi.mock('#src/main/business/service/mac-native-engine-service', () => ({
-  macNativeEngineServiceSingleton: () => ({
+vi.mock('#src/main/business/service/local-engine-service', () => ({
+  localEngineServiceSingleton: () => ({
     isModelInUse: (params: { modelId: string }): boolean => mocks.engineIsModelInUse(params),
     stop: (): Promise<void> => mocks.engineStop(),
     verifyModel: (params: { modelId: string }): Promise<void> => mocks.engineVerifyModel(params),
@@ -89,8 +85,8 @@ vi.mock('#src/main/util/logger', () => ({
   logger: () => mocks.logger,
 }))
 
-vi.mock('#src/main/util/mac-native-platform-util', () => ({
-  MacNativePlatformUtil: class {
+vi.mock('#src/main/util/local-platform-util', () => ({
+  LocalPlatformUtil: class {
     isSupported(): boolean {
       return mocks.unsupportedReason === null
     }
@@ -101,7 +97,7 @@ vi.mock('#src/main/util/mac-native-platform-util', () => ({
   },
 }))
 
-const dal = new MacNativeModelDal()
+const dal = new LocalModelDal()
 
 const FULL_WEIGHTS = Buffer.from('abcdefgh')
 
@@ -119,11 +115,11 @@ const SECOND_REPO_ID = 'owner/beta'
 
 const WEIGHT_PATH = 'model.gguf'
 
-const appleSiliconReason = 'Mac native models run only on Macs with Apple Silicon.'
+const appleSiliconReason = 'Local models run only on Macs with Apple Silicon.'
 
 const terminalStates = ['cancelled', 'done', 'error']
 
-type Recorder = { downloads: MacNativeModelDownloadProgress[]; modelsChanges: MacNativeModel[][] }
+type Recorder = { downloads: LocalModelDownloadProgress[]; modelsChanges: LocalModel[][] }
 
 const baseSettings: Settings = {
   askLlmModel: '',
@@ -145,15 +141,15 @@ const baseSettings: Settings = {
   theme: 'system',
 }
 
-const macNativeProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
+const localProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
   return {
     apiKey: '',
     allowedModels: [],
     baseUrl: '',
     id: 'p-native',
-    kind: LlmProviderKind.MAC_NATIVE,
-    macNative: { contextTokens: 8192, idleUnloadSeconds: 60 },
-    name: 'Mac native',
+    kind: LlmProviderKind.LOCAL,
+    local: { contextTokens: 8192, idleUnloadSeconds: 60 },
+    name: 'Local',
     ...overrides,
   }
 }
@@ -215,7 +211,7 @@ const repoInfoOf = (paths: string[]): HuggingFaceRepoInfo => {
 
 const installModel = (params: {
   content?: string | Buffer
-  manifest?: MacNativeModelManifest
+  manifest?: LocalModelManifest
   modelId: string
   weightFileName?: string
 }): void => {
@@ -227,7 +223,7 @@ const installModel = (params: {
 
 // what an interrupted download leaves in the staging folder
 const seedStaging = (params: {
-  marker?: MacNativeStagingMarker
+  marker?: LocalStagingMarker
   modelId: string
   part?: Buffer
   stagedFile?: Buffer
@@ -273,25 +269,25 @@ const answerWithWeights = (): void => {
   })
 }
 
-const recordEvents = (service: MacNativeModelService): Recorder => {
+const recordEvents = (service: LocalModelService): Recorder => {
   const recorder: Recorder = { downloads: [], modelsChanges: [] }
-  service.events.on('downloadChange', (progress: MacNativeModelDownloadProgress) => {
+  service.events.on('downloadChange', (progress: LocalModelDownloadProgress) => {
     recorder.downloads.push(progress)
   })
-  service.events.on('modelsChange', (models: MacNativeModel[]) => {
+  service.events.on('modelsChange', (models: LocalModel[]) => {
     recorder.modelsChanges.push(models)
   })
 
   return recorder
 }
 
-const progressesOf = (recorder: Recorder, modelId: string): MacNativeModelDownloadProgress[] => {
+const progressesOf = (recorder: Recorder, modelId: string): LocalModelDownloadProgress[] => {
   return recorder.downloads.filter((progress) => {
     return progress.modelId === modelId
   })
 }
 
-const lastProgressOf = (recorder: Recorder, modelId: string): MacNativeModelDownloadProgress | undefined => {
+const lastProgressOf = (recorder: Recorder, modelId: string): LocalModelDownloadProgress | undefined => {
   return progressesOf(recorder, modelId).at(-1)
 }
 
@@ -343,9 +339,9 @@ const downloadModel = async (params: {
   modelId?: string
   recorder: Recorder
   repoId?: string
-  service: MacNativeModelService
+  service: LocalModelService
   weightPath?: string
-}): Promise<MacNativeModelDownloadProgress> => {
+}): Promise<LocalModelDownloadProgress> => {
   const modelId = params.modelId ?? MODEL_ID
   void params.service.download({
     modelId,
@@ -369,14 +365,14 @@ beforeEach(() => {
   mocks.engineStop.mockResolvedValue(undefined)
   mocks.engineVerifyModel.mockResolvedValue(undefined)
   mocks.fetchRepoInfo.mockResolvedValue(defaultRepoInfo())
-  mocks.settings = settingsWith([macNativeProvider({ allowedModels: [MODEL_ID] })])
+  mocks.settings = settingsWith([localProvider({ allowedModels: [MODEL_ID] })])
   mocks.settingsUpdate.mockImplementation(({ patch }) => {
     mocks.settings = { ...mocks.settings, ...patch }
 
     return mocks.settings
   })
   mocks.unsupportedReason = null
-  mocks.userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'message-assistant-mac-native-model-service-'))
+  mocks.userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'message-assistant-local-model-service-'))
   answerWithWeights()
   vi.useFakeTimers({ toFake: ['clearTimeout', 'setTimeout'] })
 })
@@ -386,9 +382,9 @@ afterEach(() => {
   fs.rmSync(mocks.userDataPath, { force: true, recursive: true })
 })
 
-describe('MacNativeModelService.listModels', () => {
+describe('LocalModelService.listModels', () => {
   it('finds no models on a fresh installation', async () => {
-    expect(await new MacNativeModelService().listModels()).toEqual([])
+    expect(await new LocalModelService().listModels()).toEqual([])
   })
 
   it('gives a model from the catalog its catalog title, with or without a manifest', async () => {
@@ -399,7 +395,7 @@ describe('MacNativeModelService.listModels', () => {
       modelId: 'gemma-4-12b-it-qat-q4_0',
     })
 
-    expect(await new MacNativeModelService().listModels()).toEqual([
+    expect(await new LocalModelService().listModels()).toEqual([
       {
         id: 'gemma-4-12b-it-qat-q4_0',
         repoId: 'google/repo',
@@ -417,7 +413,7 @@ describe('MacNativeModelService.listModels', () => {
       modelId: 'my-model.q4_k_m',
     })
 
-    expect(await new MacNativeModelService().listModels()).toEqual([
+    expect(await new LocalModelService().listModels()).toEqual([
       {
         id: 'my-model.q4_k_m',
         repoId: 'owner/repo',
@@ -431,9 +427,9 @@ describe('MacNativeModelService.listModels', () => {
     write(path.join('model', 'no-manifest', WEIGHT_PATH), 'GG')
     write(path.join('model', 'broken', WEIGHT_PATH), 'GG')
     write(path.join('model', 'broken', 'model.json'), '{ not json')
-    installModel({ manifest: { other: 'thing' } as unknown as MacNativeModelManifest, modelId: 'wrong-shape' })
+    installModel({ manifest: { other: 'thing' } as unknown as LocalModelManifest, modelId: 'wrong-shape' })
 
-    expect(await new MacNativeModelService().listModels()).toEqual([
+    expect(await new LocalModelService().listModels()).toEqual([
       { id: 'broken', repoId: '', sizeBytes: await folderSizeOf('broken'), title: 'broken' },
       { id: 'no-manifest', repoId: '', sizeBytes: 2, title: 'no-manifest' },
       { id: 'wrong-shape', repoId: '', sizeBytes: await folderSizeOf('wrong-shape'), title: 'wrong-shape' },
@@ -448,7 +444,7 @@ describe('MacNativeModelService.listModels', () => {
     installModel({ manifest: { isVerified: false, repoId: 'owner/repo', weightPath: WEIGHT_PATH }, modelId: 'pending' })
     installModel({ modelId: 'ready' })
 
-    expect(await new MacNativeModelService().listModels()).toEqual([
+    expect(await new LocalModelService().listModels()).toEqual([
       { id: 'ready', repoId: '', sizeBytes: 2, title: 'ready' },
     ])
   })
@@ -461,7 +457,7 @@ describe('MacNativeModelService.listModels', () => {
     write(path.join('model', 'is-text', WEIGHT_PATH), 'GG')
     write(path.join('model', 'is-text', 'model.json'), '"text"')
 
-    expect(await new MacNativeModelService().listModels()).toEqual([
+    expect(await new LocalModelService().listModels()).toEqual([
       { id: 'is-list', repoId: '', sizeBytes: await folderSizeOf('is-list'), title: 'is-list' },
       { id: 'is-null', repoId: '', sizeBytes: await folderSizeOf('is-null'), title: 'is-null' },
       { id: 'is-text', repoId: '', sizeBytes: await folderSizeOf('is-text'), title: 'is-text' },
@@ -469,15 +465,15 @@ describe('MacNativeModelService.listModels', () => {
   })
 })
 
-describe('MacNativeModelService.pruneMissingAllowedModels', () => {
-  it('drops the allowed models of Mac native providers that are no longer on disk and saves the change once', async () => {
+describe('LocalModelService.pruneMissingAllowedModels', () => {
+  it('drops the allowed models of Local providers that are no longer on disk and saves the change once', async () => {
     installModel({ modelId: 'alpha' })
     installModel({ modelId: 'beta' })
-    const untouched = macNativeProvider({ allowedModels: ['alpha', 'beta'], id: 'p-keep' })
-    const pruned = macNativeProvider({ allowedModels: ['alpha', 'ghost', 'beta', 'gone'], id: 'p-prune' })
+    const untouched = localProvider({ allowedModels: ['alpha', 'beta'], id: 'p-keep' })
+    const pruned = localProvider({ allowedModels: ['alpha', 'ghost', 'beta', 'gone'], id: 'p-prune' })
     mocks.settings = settingsWith([untouched, pruned])
 
-    await new MacNativeModelService().pruneMissingAllowedModels()
+    await new LocalModelService().pruneMissingAllowedModels()
 
     expect(mocks.settingsUpdate).toHaveBeenCalledTimes(1)
     expect(mocks.settingsUpdate).toHaveBeenCalledWith({
@@ -491,26 +487,26 @@ describe('MacNativeModelService.pruneMissingAllowedModels', () => {
     const local = ollamaProvider({ allowedModels: ['llama3.1:latest', 'not-on-disk'] })
     mocks.settings = settingsWith([local])
 
-    await new MacNativeModelService().pruneMissingAllowedModels()
+    await new LocalModelService().pruneMissingAllowedModels()
 
     expect(mocks.settingsUpdate).not.toHaveBeenCalled()
   })
 
   it('does not save when every allowed model is still on disk', async () => {
     installModel({ modelId: 'alpha' })
-    mocks.settings = settingsWith([macNativeProvider({ allowedModels: ['alpha'] })])
+    mocks.settings = settingsWith([localProvider({ allowedModels: ['alpha'] })])
 
-    await new MacNativeModelService().pruneMissingAllowedModels()
+    await new LocalModelService().pruneMissingAllowedModels()
 
     expect(mocks.settingsUpdate).not.toHaveBeenCalled()
   })
 
   it('drops an allowed id that is not a valid model id instead of failing', async () => {
     installModel({ modelId: 'alpha' })
-    const provider = macNativeProvider({ allowedModels: ['alpha', '..', 'a/b'] })
+    const provider = localProvider({ allowedModels: ['alpha', '..', 'a/b'] })
     mocks.settings = settingsWith([provider])
 
-    await expect(new MacNativeModelService().pruneMissingAllowedModels()).resolves.toBeUndefined()
+    await expect(new LocalModelService().pruneMissingAllowedModels()).resolves.toBeUndefined()
 
     expect(mocks.settingsUpdate).toHaveBeenCalledTimes(1)
     expect(mocks.settingsUpdate).toHaveBeenCalledWith({
@@ -521,10 +517,10 @@ describe('MacNativeModelService.pruneMissingAllowedModels', () => {
   it('drops an allowed model whose verification never finished, like one that is gone', async () => {
     installModel({ manifest: { isVerified: false, repoId: 'owner/repo', weightPath: WEIGHT_PATH }, modelId: 'pending' })
     installModel({ modelId: 'alpha' })
-    const provider = macNativeProvider({ allowedModels: ['alpha', 'pending'] })
+    const provider = localProvider({ allowedModels: ['alpha', 'pending'] })
     mocks.settings = settingsWith([provider])
 
-    await new MacNativeModelService().pruneMissingAllowedModels()
+    await new LocalModelService().pruneMissingAllowedModels()
 
     expect(mocks.settingsUpdate).toHaveBeenCalledTimes(1)
     expect(mocks.settingsUpdate).toHaveBeenCalledWith({
@@ -534,16 +530,16 @@ describe('MacNativeModelService.pruneMissingAllowedModels', () => {
 
   it('prunes before listing when asked', async () => {
     installModel({ modelId: 'alpha' })
-    mocks.settings = settingsWith([macNativeProvider({ allowedModels: ['alpha', 'gone'] })])
+    mocks.settings = settingsWith([localProvider({ allowedModels: ['alpha', 'gone'] })])
 
-    expect(await new MacNativeModelService().pruneAndListModels()).toEqual([
+    expect(await new LocalModelService().pruneAndListModels()).toEqual([
       { id: 'alpha', repoId: '', sizeBytes: 2, title: 'alpha' },
     ])
     expect(mocks.settings.llmProviders[0]?.allowedModels).toEqual(['alpha'])
   })
 })
 
-describe('MacNativeModelService.inspectRepo', () => {
+describe('LocalModelService.inspectRepo', () => {
   const answerWithTree = (): void => {
     mocks.fetchRepoInfo.mockResolvedValue(
       repoInfoOf(['README.md', 'mmproj-model.gguf', 'model.gguf', 'MODEL.GGUF', 'qwen.Q4_K_M.gguf', 'sub/nested.gguf']),
@@ -560,7 +556,7 @@ describe('MacNativeModelService.inspectRepo', () => {
   it('offers the root-level GGUF files of a repository given as a bare id, once per model id', async () => {
     answerWithTree()
 
-    expect(await new MacNativeModelService().inspectRepo({ input: '  owner/repo  ' })).toEqual({
+    expect(await new LocalModelService().inspectRepo({ input: '  owner/repo  ' })).toEqual({
       options: [{ modelId: 'model', sizeBytes: 30, title: 'model.gguf', weightPath: 'model.gguf' }, qwenOption],
       repoId: 'owner/repo',
     })
@@ -571,7 +567,7 @@ describe('MacNativeModelService.inspectRepo', () => {
     answerWithTree()
 
     expect(
-      await new MacNativeModelService().inspectRepo({
+      await new LocalModelService().inspectRepo({
         input: 'https://huggingface.co/owner/repo/blob/main/qwen.Q4_K_M.gguf?download=true',
       }),
     ).toEqual({
@@ -585,7 +581,7 @@ describe('MacNativeModelService.inspectRepo', () => {
       repoInfoOf(['gemma-4-E4B_q4_0-it.gguf', 'gemma-4-E4B-it-mmproj.gguf', 'mmproj-model-f16.gguf', 'README.md']),
     )
 
-    expect(await new MacNativeModelService().inspectRepo({ input: 'owner/repo' })).toEqual({
+    expect(await new LocalModelService().inspectRepo({ input: 'owner/repo' })).toEqual({
       options: [
         {
           modelId: 'gemma-4-e4b_q4_0-it',
@@ -602,7 +598,7 @@ describe('MacNativeModelService.inspectRepo', () => {
     mocks.fetchRepoInfo.mockResolvedValue(repoInfoOf(['gemma-4-E4B_q4_0-it.gguf', 'gemma-4-E4B-it-mmproj.gguf']))
 
     await expect(
-      new MacNativeModelService().inspectRepo({
+      new LocalModelService().inspectRepo({
         input: 'https://huggingface.co/owner/repo/blob/main/gemma-4-E4B-it-mmproj.gguf',
       }),
     ).rejects.toThrow('The Hugging Face repository "owner/repo" holds no GGUF model.')
@@ -615,7 +611,7 @@ describe('MacNativeModelService.inspectRepo', () => {
       modelId: 'qwen.q4_k_m',
     })
 
-    expect(await new MacNativeModelService().inspectRepo({ input: 'owner/repo' })).toEqual({
+    expect(await new LocalModelService().inspectRepo({ input: 'owner/repo' })).toEqual({
       options: [{ modelId: 'model', sizeBytes: 30, title: 'model.gguf', weightPath: 'model.gguf' }, qwenOption],
       repoId: 'owner/repo',
     })
@@ -625,7 +621,7 @@ describe('MacNativeModelService.inspectRepo', () => {
     answerWithTree()
     installModel({ modelId: 'qwen.q4_k_m' })
 
-    expect(await new MacNativeModelService().inspectRepo({ input: 'owner/repo' })).toEqual({
+    expect(await new LocalModelService().inspectRepo({ input: 'owner/repo' })).toEqual({
       options: [{ modelId: 'model', sizeBytes: 30, title: 'model.gguf', weightPath: 'model.gguf' }],
       repoId: 'owner/repo',
     })
@@ -636,7 +632,7 @@ describe('MacNativeModelService.inspectRepo', () => {
     installModel({ modelId: 'model' })
     installModel({ modelId: 'qwen.q4_k_m' })
 
-    await expect(new MacNativeModelService().inspectRepo({ input: 'owner/repo' })).rejects.toThrow(
+    await expect(new LocalModelService().inspectRepo({ input: 'owner/repo' })).rejects.toThrow(
       'Every GGUF model in "owner/repo" is already downloaded: "model", "qwen.q4_k_m".',
     )
   })
@@ -644,7 +640,7 @@ describe('MacNativeModelService.inspectRepo', () => {
   it('reports a repository without a GGUF model at its root', async () => {
     mocks.fetchRepoInfo.mockResolvedValue(repoInfoOf(['README.md', 'mmproj-model.gguf', 'sub/nested.gguf']))
 
-    await expect(new MacNativeModelService().inspectRepo({ input: 'owner/repo' })).rejects.toThrow(
+    await expect(new LocalModelService().inspectRepo({ input: 'owner/repo' })).rejects.toThrow(
       'The Hugging Face repository "owner/repo" holds no GGUF model.',
     )
   })
@@ -652,7 +648,7 @@ describe('MacNativeModelService.inspectRepo', () => {
   it('reports a repository whose GGUF file names give no usable model id', async () => {
     mocks.fetchRepoInfo.mockResolvedValue(repoInfoOf(['ÄÖÜ.gguf']))
 
-    await expect(new MacNativeModelService().inspectRepo({ input: 'owner/repo' })).rejects.toThrow(
+    await expect(new LocalModelService().inspectRepo({ input: 'owner/repo' })).rejects.toThrow(
       'The Hugging Face repository "owner/repo" holds no GGUF model with a usable file name.',
     )
   })
@@ -660,7 +656,7 @@ describe('MacNativeModelService.inspectRepo', () => {
   it.each(['', '   ', 'nonsense', 'https://example.com/owner/repo', 'owner/repo/extra'])(
     'rejects the input "%s", which names no repository, without asking the hub',
     async (input) => {
-      await expect(new MacNativeModelService().inspectRepo({ input })).rejects.toThrow(
+      await expect(new LocalModelService().inspectRepo({ input })).rejects.toThrow(
         'Enter a Hugging Face repository link such as "https://huggingface.co/owner/repo" or "owner/repo".',
       )
       expect(mocks.fetchRepoInfo).not.toHaveBeenCalled()
@@ -670,13 +666,13 @@ describe('MacNativeModelService.inspectRepo', () => {
   it('hands a failure of the hub through', async () => {
     mocks.fetchRepoInfo.mockRejectedValue(new Error('No public Hugging Face repository named "owner/repo".'))
 
-    await expect(new MacNativeModelService().inspectRepo({ input: 'owner/repo' })).rejects.toThrow(
+    await expect(new LocalModelService().inspectRepo({ input: 'owner/repo' })).rejects.toThrow(
       'No public Hugging Face repository named "owner/repo".',
     )
   })
 })
 
-describe('MacNativeModelService.download', () => {
+describe('LocalModelService.download', () => {
   it('runs a download from queued over downloading and verifying to done, then reports the new model list', async () => {
     // what the engine finds on disk while it verifies: the model, marked as not verified yet
     let manifestWhileVerifying: unknown
@@ -685,7 +681,7 @@ describe('MacNativeModelService.download', () => {
 
       return Promise.resolve()
     })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     await expect(service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })).resolves.toBe(true)
@@ -731,7 +727,7 @@ describe('MacNativeModelService.download', () => {
     })
     // the job reports the size of the folder as it finds it, before the manifest is rewritten
     const reportedSizeBytes = await folderSizeOf(MODEL_ID)
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     await expect(service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })).resolves.toBe(true)
@@ -766,7 +762,7 @@ describe('MacNativeModelService.download', () => {
       modelId: MODEL_ID,
     })
     mocks.engineVerifyModel.mockRejectedValue(new Error('llama-server exited with code 1'))
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -781,7 +777,7 @@ describe('MacNativeModelService.download', () => {
   })
 
   it('refuses a download that is not allowed, before anything is queued', () => {
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     expect(() => service.download({ modelId: 'UPPER', repoId: REPO_ID, weightPath: WEIGHT_PATH })).toThrow(
@@ -812,7 +808,7 @@ describe('MacNativeModelService.download', () => {
           }
         }),
     )
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
@@ -835,7 +831,7 @@ describe('MacNativeModelService.download', () => {
           }
         }),
     )
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
@@ -860,7 +856,7 @@ describe('MacNativeModelService.download', () => {
   it('resumes an interrupted download from the bytes the partial file already holds, leaving stale staging files behind', async () => {
     seedStaging({ marker: { repoId: REPO_ID, revision: REVISION }, modelId: MODEL_ID, part: Buffer.from('abcd') })
     write(path.join('model', '.staging', MODEL_ID, 'an-older-name.gguf.part'), 'stale')
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -884,7 +880,7 @@ describe('MacNativeModelService.download', () => {
     mocks.openFileDownload.mockImplementation(() => {
       return Promise.resolve({ body: streamOf({ chunks: [FULL_WEIGHTS] }), statusCode: 200 })
     })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -899,7 +895,7 @@ describe('MacNativeModelService.download', () => {
       modelId: MODEL_ID,
       part: Buffer.from('abcd'),
     })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -912,7 +908,7 @@ describe('MacNativeModelService.download', () => {
   it('starts over when the staging marker cannot be read', async () => {
     write(path.join('model', '.staging', MODEL_ID, 'revision.json'), '{ not json')
     seedStaging({ modelId: MODEL_ID, part: Buffer.from('abcd') })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -927,7 +923,7 @@ describe('MacNativeModelService.download', () => {
 
   it('starts over when the partial file is larger than the model file', async () => {
     seedStaging({ marker: { repoId: REPO_ID, revision: REVISION }, modelId: MODEL_ID, part: Buffer.from('abcdefghi') })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -939,7 +935,7 @@ describe('MacNativeModelService.download', () => {
 
   it('does not download again when the staged file is already complete', async () => {
     seedStaging({ marker: { repoId: REPO_ID, revision: REVISION }, modelId: MODEL_ID, stagedFile: FULL_WEIGHTS })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -956,7 +952,7 @@ describe('MacNativeModelService.download', () => {
       part: Buffer.from('ab'),
       stagedFile: Buffer.from('abc'),
     })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -971,7 +967,7 @@ describe('MacNativeModelService.download', () => {
     mocks.openFileDownload.mockRejectedValue(
       new Error('Could not reach Hugging Face. Check your internet connection and try again.'),
     )
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -1015,7 +1011,7 @@ describe('MacNativeModelService.download', () => {
     mocks.openFileDownload.mockImplementationOnce(() => {
       return Promise.resolve({ body: Readable.toWeb(source), statusCode: 200 })
     })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const failed = await downloadModel({ recorder, service })
@@ -1037,7 +1033,7 @@ describe('MacNativeModelService.download', () => {
     mocks.openFileDownload.mockImplementationOnce(() => {
       return Promise.resolve({ body: streamOf({ chunks: [Buffer.from('abc')] }), statusCode: 200 })
     })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -1061,7 +1057,7 @@ describe('MacNativeModelService.download', () => {
         statusCode: 200,
       })
     })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
     void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
 
@@ -1091,7 +1087,7 @@ describe('MacNativeModelService.download', () => {
 
   it('deletes the model and reports the engine message when the model does not load', async () => {
     mocks.engineVerifyModel.mockRejectedValue(new Error('llama-server exited with code 1'))
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -1109,8 +1105,8 @@ describe('MacNativeModelService.download', () => {
   })
 
   it('keeps the model and reports cancelled when the app stopped the engine while it verified the model', async () => {
-    mocks.engineVerifyModel.mockRejectedValue(new MacNativeEngineStoppedError())
-    const service = new MacNativeModelService()
+    mocks.engineVerifyModel.mockRejectedValue(new LocalEngineStoppedError())
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -1138,7 +1134,7 @@ describe('MacNativeModelService.download', () => {
   it('removes the staging folder when the repository is no longer public', async () => {
     seedStaging({ marker: { repoId: REPO_ID, revision: REVISION }, modelId: MODEL_ID, part: Buffer.from('abcd') })
     mocks.fetchRepoInfo.mockRejectedValue(new HuggingFacePublicRepositoryNotFoundError({ repoId: REPO_ID }))
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -1152,7 +1148,7 @@ describe('MacNativeModelService.download', () => {
 
   it('reports a weight file that the repository no longer holds', async () => {
     mocks.fetchRepoInfo.mockResolvedValue(repoInfoOf(['other.gguf']))
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -1168,7 +1164,7 @@ describe('MacNativeModelService.download', () => {
 
   it('reports a download that returns no content', async () => {
     mocks.openFileDownload.mockResolvedValue({ body: null, statusCode: 200 })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -1179,7 +1175,7 @@ describe('MacNativeModelService.download', () => {
 
   it('reports a download that answers with a status the pipeline cannot use', async () => {
     mocks.openFileDownload.mockResolvedValue({ body: streamOf({ chunks: [FULL_WEIGHTS] }), statusCode: 204 })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     const progress = await downloadModel({ recorder, service })
@@ -1199,7 +1195,7 @@ describe('MacNativeModelService.download', () => {
           }
         }),
     )
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
     void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
     void service.download({ modelId: SECOND_MODEL_ID, repoId: SECOND_REPO_ID, weightPath: WEIGHT_PATH })
@@ -1238,7 +1234,7 @@ describe('MacNativeModelService.download', () => {
         statusCode: 200,
       })
     })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
     void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
     await waitFor({ condition: () => vi.getTimerCount() === 1, label: 'the download to start receiving' })
@@ -1261,7 +1257,7 @@ describe('MacNativeModelService.download', () => {
   })
 
   it('answers false when no download of that model exists', async () => {
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     expect(await service.cancelDownload({ modelId: 'ghost' })).toBe(false)
@@ -1270,17 +1266,17 @@ describe('MacNativeModelService.download', () => {
   })
 })
 
-describe('MacNativeModelService.removeModel', () => {
+describe('LocalModelService.removeModel', () => {
   it('stops the engine, deletes the folder, removes the model from every provider that allowed it and reports the change', async () => {
     installModel({ content: 'GG', modelId: 'alpha' })
     installModel({ content: 'GGG', modelId: 'beta' })
     // true while the model is loading or loaded
     mocks.engineIsModelInUse.mockReturnValue(true)
     mocks.settings = settingsWith([
-      macNativeProvider({ allowedModels: ['alpha', 'beta'] }),
+      localProvider({ allowedModels: ['alpha', 'beta'] }),
       ollamaProvider({ allowedModels: ['alpha', 'llama3.1:latest'] }),
     ])
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     await expect(service.removeModel({ modelId: 'alpha' })).resolves.toBe(true)
@@ -1300,7 +1296,7 @@ describe('MacNativeModelService.removeModel', () => {
   it('leaves the engine alone when the model is neither loading nor loaded', async () => {
     installModel({ modelId: 'alpha' })
 
-    await expect(new MacNativeModelService().removeModel({ modelId: 'alpha' })).resolves.toBe(true)
+    await expect(new LocalModelService().removeModel({ modelId: 'alpha' })).resolves.toBe(true)
     expect(mocks.engineStop).not.toHaveBeenCalled()
     expect(fs.existsSync(modelPath('alpha'))).toBe(false)
   })
@@ -1308,12 +1304,12 @@ describe('MacNativeModelService.removeModel', () => {
   it('deletes a downloaded model whose verification never finished', async () => {
     installModel({ manifest: { isVerified: false, repoId: 'owner/repo', weightPath: WEIGHT_PATH }, modelId: 'alpha' })
 
-    await expect(new MacNativeModelService().removeModel({ modelId: 'alpha' })).resolves.toBe(true)
+    await expect(new LocalModelService().removeModel({ modelId: 'alpha' })).resolves.toBe(true)
     expect(fs.existsSync(modelPath('alpha'))).toBe(false)
   })
 
   it('answers false for a model that is not on disk or whose id is invalid, changing nothing', async () => {
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
 
     expect(await service.removeModel({ modelId: 'ghost' })).toBe(false)
@@ -1330,7 +1326,7 @@ describe('MacNativeModelService.removeModel', () => {
         statusCode: 200,
       })
     })
-    const service = new MacNativeModelService()
+    const service = new LocalModelService()
     const recorder = recordEvents(service)
     void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
     await waitFor({ condition: () => vi.getTimerCount() === 1, label: 'the download to start receiving' })

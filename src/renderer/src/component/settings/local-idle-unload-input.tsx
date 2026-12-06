@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 
 import { Row } from '#src/renderer/src/component/ui/row'
-import { MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX, MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN } from '#src/shared/llm/llm-defaults'
+import { LOCAL_IDLE_UNLOAD_SECONDS_MAX, LOCAL_IDLE_UNLOAD_SECONDS_MIN } from '#src/shared/llm/llm-defaults'
 import { LlmProviderUtil } from '#src/shared/llm/llm-provider-util'
 
 const INPUT_CLASS_NAME =
   'w-28 px-3 py-1.5 text-sm text-right rounded-lg border border-mid-gray/40 bg-mid-gray/10 focus:outline-none focus:ring-1 focus:ring-logo-primary'
 
-export function MacNativeIdleUnloadInput(props: {
+export function LocalIdleUnloadInput(props: {
   valueSeconds: number
   onChangeSeconds: (seconds: number) => void
 }): React.JSX.Element {
@@ -31,8 +31,8 @@ export function MacNativeIdleUnloadInput(props: {
           aria-label="Provider idle unload"
           aria-invalid={secondsError !== null}
           className={INPUT_CLASS_NAME}
-          min={MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN}
-          max={MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX}
+          min={LOCAL_IDLE_UNLOAD_SECONDS_MIN}
+          max={LOCAL_IDLE_UNLOAD_SECONDS_MAX}
           step={1}
           value={draftSeconds}
           onChange={(e) => {
@@ -67,8 +67,8 @@ export function MacNativeIdleUnloadInput(props: {
   }
 
   function getSecondsError(): string {
-    const minSeconds = String(MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN)
-    const maxSeconds = String(MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX)
+    const minSeconds = String(LOCAL_IDLE_UNLOAD_SECONDS_MIN)
+    const maxSeconds = String(LOCAL_IDLE_UNLOAD_SECONDS_MAX)
 
     return `The idle time must be a whole number from ${minSeconds} to ${maxSeconds} seconds. It was not saved.`
   }

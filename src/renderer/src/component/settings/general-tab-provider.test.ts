@@ -5,9 +5,10 @@
 // modules are mocked because a zustand store hands a server render its initial state only, and
 // `#src/renderer/src/api` because provider-model-list, imported by the provider card, reads
 // `window.api`, absent outside Electron. Covered: nothing before the settings arrive, the empty
-// hint, one Add provider button per supported kind with Mac native only while the Mac can run it,
-// what adding a provider saves (a connection of that kind with a free name), and how a change or a
-// removal reported by a card reaches the settings store.
+// hint, the Add provider buttons sitting above the provider cards, one Add provider button per
+// supported kind with Local only while the computer can run it, what adding a provider saves (a
+// connection of that kind with a free name), and how a change or a removal reported by a card
+// reaches the settings store.
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -28,8 +29,8 @@ const storeMock = vi.hoisted(() => ({
   update: vi.fn(),
 }))
 
-vi.mock('#src/renderer/src/store/mac-native-model', () => ({
-  useMacNativeModelStore: (selector: (state: unknown) => unknown) => {
+vi.mock('#src/renderer/src/store/local-model', () => ({
+  useLocalModelStore: (selector: (state: unknown) => unknown) => {
     return selector({ capabilities: storeMock.capabilities })
   },
 }))
@@ -49,7 +50,7 @@ type CardProps = {
   providers: LlmProviderSettings[]
 }
 
-const supported: AppCapabilities = { isMacNativeLlmSupported: true, macNativeLlmUnsupportedReason: null }
+const supported: AppCapabilities = { isLocalLlmSupported: true, localLlmUnsupportedReason: null }
 
 const provider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
   return {
@@ -118,6 +119,20 @@ const clickAddButton = (view: RenderedView, label: string): void => {
   ;(button.props.onClick as () => void)()
 }
 
+const listButtonAndCardMarkers = (view: RenderedView): string[] => {
+  return listElements(view.tree)
+    .filter((element) => {
+      return element.type === 'button' || element.type === ProviderCard
+    })
+    .map((element) => {
+      if (element.type === ProviderCard) {
+        return 'card'
+      }
+
+      return 'button'
+    })
+}
+
 const getCard = (view: RenderedView, providerId: string): RenderedElement<CardProps> => {
   const card = listElements(view.tree).find((element) => {
     return (
@@ -147,7 +162,7 @@ describe('GeneralTabProvider', () => {
   it('says so when there are no providers yet', () => {
     storeMock.settings = toSettings([])
 
-    expect(renderTab().html).toContain('No providers yet. Add one below.')
+    expect(renderTab().html).toContain('No providers yet. Add one above.')
     expect(getAddButtonLabels(renderTab())).toEqual(['Anthropic', 'Ollama', 'Z.ai'])
   })
 
@@ -162,13 +177,19 @@ describe('GeneralTabProvider', () => {
     expect(getAddButtonLabels(view)).toEqual(['Anthropic', 'Ollama', 'Z.ai'])
   })
 
-  it('offers Mac native in between only while the Mac can run it', () => {
+  it('lists the Add provider buttons above the provider cards', () => {
+    storeMock.settings = toSettings([provider(), provider({ id: 'p2', kind: LlmProviderKind.Z_AI, name: 'Cloud' })])
+
+    expect(listButtonAndCardMarkers(renderTab())).toEqual(['button', 'button', 'button', 'card', 'card'])
+  })
+
+  it('offers Local in between only while the computer can run it', () => {
     storeMock.settings = toSettings([])
 
     storeMock.capabilities = supported
-    expect(getAddButtonLabels(renderTab())).toEqual(['Anthropic', 'Mac native', 'Ollama', 'Z.ai'])
+    expect(getAddButtonLabels(renderTab())).toEqual(['Anthropic', 'Local', 'Ollama', 'Z.ai'])
 
-    storeMock.capabilities = { isMacNativeLlmSupported: false, macNativeLlmUnsupportedReason: 'Needs Apple silicon' }
+    storeMock.capabilities = { isLocalLlmSupported: false, localLlmUnsupportedReason: 'Needs Apple silicon' }
     expect(getAddButtonLabels(renderTab())).toEqual(['Anthropic', 'Ollama', 'Z.ai'])
   })
 
@@ -215,11 +236,11 @@ describe('GeneralTabProvider', () => {
     })
   })
 
-  it('saves a new Mac native provider named after its kind', () => {
+  it('saves a new Local provider named after its kind', () => {
     storeMock.settings = toSettings([])
     storeMock.capabilities = supported
 
-    clickAddButton(renderTab(), 'Mac native')
+    clickAddButton(renderTab(), 'Local')
 
     expect(storeMock.update).toHaveBeenCalledWith({
       llmProviders: [
@@ -228,8 +249,8 @@ describe('GeneralTabProvider', () => {
           apiKey: '',
           baseUrl: '',
           id: expect.any(String),
-          kind: LlmProviderKind.MAC_NATIVE,
-          name: 'Mac native',
+          kind: LlmProviderKind.LOCAL,
+          name: 'Local',
         },
       ],
     })

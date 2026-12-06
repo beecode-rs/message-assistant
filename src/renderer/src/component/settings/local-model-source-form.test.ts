@@ -1,6 +1,6 @@
-// Supplements: no mac-native-model-source-form.contract.yaml exists on purpose:
-// MacNativeModelSourceForm is a React component, which contract yaml cannot render. Covered here
-// through server rendering with the store module mocked, as mac-native-model-manager.test.ts does
+// Supplements: no local-model-source-form.contract.yaml exists on purpose:
+// LocalModelSourceForm is a React component, which contract yaml cannot render. Covered here
+// through server rendering with the store module mocked, as local-model-manager.test.ts does
 // it: the repository has no DOM test environment, so ReactSsrHarness captures the element tree the
 // component returns, keeps its state between renders and lets a test call the handlers it finds in
 // that tree. Handlers are read again from every fresh render, because each render creates its own
@@ -18,9 +18,9 @@ import {
   type RenderedElement,
   renderedTreeUtil,
 } from '#src/renderer/src/component/settings/__tests__/rendered-tree-util'
-import { MacNativeModelSourceForm } from '#src/renderer/src/component/settings/mac-native-model-source-form'
+import { LocalModelSourceForm } from '#src/renderer/src/component/settings/local-model-source-form'
 import { Select } from '#src/renderer/src/component/ui/select'
-import type { MacNativeModelDownloadOption, MacNativeModelRepo } from '#src/shared/types'
+import type { LocalModelDownloadOption, LocalModelRepo } from '#src/shared/types'
 
 const storeMock = vi.hoisted(() => ({ inspectRepo: vi.fn() }))
 
@@ -30,8 +30,8 @@ vi.mock('react', async (importOriginal) => {
   return reactSsrHarnessSingleton().toTrackedReact({ importOriginal })
 })
 
-vi.mock('#src/renderer/src/store/mac-native-model', () => ({
-  useMacNativeModelStore: (selector: (state: unknown) => unknown) => {
+vi.mock('#src/renderer/src/store/local-model', () => ({
+  useLocalModelStore: (selector: (state: unknown) => unknown) => {
     return selector(storeMock)
   },
 }))
@@ -85,23 +85,23 @@ const deferred = <Value>(): Deferred<Value> => {
   }
 }
 
-const smallOption: MacNativeModelDownloadOption = {
+const smallOption: LocalModelDownloadOption = {
   modelId: 'qwen2.5-7b-instruct',
   sizeBytes: 4670482121,
   title: 'qwen2.5-7b-instruct-q4_k_m.gguf',
   weightPath: 'qwen2.5-7b-instruct-q4_k_m.gguf',
 }
 
-const largeOption: MacNativeModelDownloadOption = {
+const largeOption: LocalModelDownloadOption = {
   modelId: 'qwen2.5-14b-instruct',
   sizeBytes: 8988125530,
   title: 'qwen2.5-14b-instruct-q4_k_m.gguf',
   weightPath: 'qwen2.5-14b-instruct-q4_k_m.gguf',
 }
 
-const singleOptionRepo: MacNativeModelRepo = { options: [smallOption], repoId: 'Qwen/Qwen2.5-7B-Instruct-GGUF' }
+const singleOptionRepo: LocalModelRepo = { options: [smallOption], repoId: 'Qwen/Qwen2.5-7B-Instruct-GGUF' }
 
-const multiOptionRepo: MacNativeModelRepo = {
+const multiOptionRepo: LocalModelRepo = {
   options: [smallOption, largeOption],
   repoId: 'Qwen/Qwen2.5-7B-Instruct-GGUF',
 }
@@ -113,7 +113,7 @@ const pickerOptions = [
 
 const renderForm = (): RenderedView => {
   return reactSsrHarnessSingleton().render({
-    component: MacNativeModelSourceForm,
+    component: LocalModelSourceForm,
     props: { onDownload: onDownloadMock },
   })
 }
@@ -180,8 +180,8 @@ const checkRepository = async (input: string): Promise<RenderedView> => {
   return renderForm()
 }
 
-const leaveCheckPending = (input: string): Deferred<MacNativeModelRepo> => {
-  const inspection = deferred<MacNativeModelRepo>()
+const leaveCheckPending = (input: string): Deferred<LocalModelRepo> => {
+  const inspection = deferred<LocalModelRepo>()
   storeMock.inspectRepo.mockReturnValueOnce(inspection.promise)
   getCheckButton(typeRepository(renderForm(), input)).props.onClick()
 
@@ -196,7 +196,7 @@ beforeEach(() => {
   storeMock.inspectRepo.mockResolvedValue(multiOptionRepo)
 })
 
-describe('MacNativeModelSourceForm check button', () => {
+describe('LocalModelSourceForm check button', () => {
   it('waits for a repository before it lets the user check anything', () => {
     const view = renderForm()
 
@@ -254,9 +254,9 @@ describe('MacNativeModelSourceForm check button', () => {
   })
 })
 
-describe('MacNativeModelSourceForm check outcome', () => {
+describe('LocalModelSourceForm check outcome', () => {
   it('shows that it is checking and closes the form until the answer arrives', async () => {
-    const inspection = deferred<MacNativeModelRepo>()
+    const inspection = deferred<LocalModelRepo>()
     storeMock.inspectRepo.mockReturnValue(inspection.promise)
     const typedView = typeRepository(renderForm(), 'owner/repo')
 
@@ -315,7 +315,7 @@ describe('MacNativeModelSourceForm check outcome', () => {
   it('shows the message of a failed check without the IPC prefix', async () => {
     storeMock.inspectRepo.mockRejectedValueOnce(
       new Error(
-        'Error invoking remote method \'macNative:inspectRepo\': Error: Enter a Hugging Face repository link such as "https://huggingface.co/owner/repo" or "owner/repo".',
+        'Error invoking remote method \'local:inspectRepo\': Error: Enter a Hugging Face repository link such as "https://huggingface.co/owner/repo" or "owner/repo".',
       ),
     )
 
@@ -337,7 +337,7 @@ describe('MacNativeModelSourceForm check outcome', () => {
   })
 })
 
-describe('MacNativeModelSourceForm picking', () => {
+describe('LocalModelSourceForm picking', () => {
   it('asks which model to take when a repository holds several, the first one chosen', async () => {
     const view = await checkRepository('owner/repo')
 
@@ -372,7 +372,7 @@ describe('MacNativeModelSourceForm picking', () => {
   })
 
   it('decodes a percent-encoded file name in a file link', async () => {
-    const spacedOption: MacNativeModelDownloadOption = {
+    const spacedOption: LocalModelDownloadOption = {
       modelId: 'my-model',
       sizeBytes: 1024,
       title: 'my model.gguf',
@@ -452,9 +452,7 @@ describe('MacNativeModelSourceForm picking', () => {
   })
 
   it('shows the message of a download that could not start, without the IPC prefix, and lets the user try again', async () => {
-    onDownloadMock.mockRejectedValueOnce(
-      new Error("Error invoking remote method 'macNative:download': Error: Disk full"),
-    )
+    onDownloadMock.mockRejectedValueOnce(new Error("Error invoking remote method 'local:download': Error: Disk full"))
     const view = await checkRepository('owner/repo')
     getPicker(view)?.props.onChange(largeOption.weightPath)
 
@@ -476,7 +474,7 @@ describe('MacNativeModelSourceForm picking', () => {
   })
 })
 
-describe('MacNativeModelSourceForm stale check', () => {
+describe('LocalModelSourceForm stale check', () => {
   it('ignores a check that lands after the input changed: the only model is not downloaded and the new text stays', async () => {
     const staleInspection = leaveCheckPending('owner/repo')
     await flushPromises()

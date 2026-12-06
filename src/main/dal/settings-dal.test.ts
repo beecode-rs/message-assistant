@@ -1,10 +1,11 @@
 // Supplements: no *.contract.yaml exists for this module on purpose.
 // Covers: SettingsDal settings building for the multi-provider shape (schema v6): new-shape
 // defaults fill-in, migration of a legacy single-connection settings file (v5 connection keys,
-// and v4-era raw model ids) into one named provider whose models stay allowed, dropping of
-// legacy keys and of default models that point at nothing allowed, normalization of stored
-// providers (unusable entries dropped, missing fields filled, ids and names made unique, allow
-// lists cleaned, the context length of Ollama and Mac native providers and the Mac native idle
+// and v4-era raw model ids) into one named provider whose models stay allowed, migration of a
+// provider stored under the former kind, options field and default name of the Local kind,
+// dropping of legacy keys and of default models that point at nothing allowed, normalization of
+// stored providers (unusable entries dropped, missing fields filled, ids and names made unique,
+// allow lists cleaned, the context length of Ollama and Local providers and the Local idle
 // unload time defaulted when missing or unusable, clamped into range and dropped for other kinds,
 // and the thinking switch stored only for a kind that has one and only while it is on),
 // default models kept only while they are on an allow list, default models following a
@@ -30,9 +31,9 @@ import {
   LLM_RESPONSE_TIMEOUT_DEFAULT_MS,
   LLM_RESPONSE_TIMEOUT_MAX_MS,
   LLM_RESPONSE_TIMEOUT_MIN_MS,
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
+  LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT,
+  LOCAL_IDLE_UNLOAD_SECONDS_MAX,
+  LOCAL_IDLE_UNLOAD_SECONDS_MIN,
 } from '#src/shared/llm/llm-defaults'
 import { type LlmProviderSettings, LlmProviderKind, type Settings } from '#src/shared/types'
 
@@ -81,15 +82,15 @@ const zaiProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderS
   }
 }
 
-const macNativeProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
+const localProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
   return {
     apiKey: '',
     allowedModels: [],
     baseUrl: '',
     id: 'p-native',
-    kind: LlmProviderKind.MAC_NATIVE,
-    macNative: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT },
-    name: 'Mac native',
+    kind: LlmProviderKind.LOCAL,
+    local: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT },
+    name: 'Local',
     ...overrides,
   }
 }
@@ -166,6 +167,32 @@ const legacyParsed: Partial<Settings> & Record<string, unknown> = {
   shouldStartHidden: false,
   stopShortcut: 'CommandOrControl+Shift+Q',
   theme: 'dark',
+}
+
+// A settings.json written while the Local provider was still the "Mac native" provider: the kind,
+// the options field and the default provider name carry the old names.
+const legacyLocalProvider = {
+  allowedModels: ['gemma-4-12b-it-qat-q4_0', 'gemma-4-e4b_q4_0-it'],
+  apiKey: '',
+  baseUrl: '',
+  id: 'p-native',
+  kind: 'MAC_NATIVE',
+  macNative: { contextTokens: 4096, idleUnloadSeconds: 120 },
+  name: 'Mac native',
+}
+
+const legacyLocalProviderParsed: Record<string, unknown> = {
+  askLlmModel: 'Mac native/gemma-4-e4b_q4_0-it',
+  grammarLlmModel: 'Mac native/gemma-4-12b-it-qat-q4_0',
+  llmProviders: [anthropicProvider(), legacyLocalProvider],
+}
+
+const migratedLocalProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
+  return localProvider({
+    allowedModels: ['gemma-4-12b-it-qat-q4_0', 'gemma-4-e4b_q4_0-it'],
+    local: { contextTokens: 4096, idleUnloadSeconds: 120 },
+    ...overrides,
+  })
 }
 
 class TestSettingsDal extends SettingsDal {
@@ -456,8 +483,8 @@ describe('SettingsDal stored provider normalization', () => {
   })
 })
 
-// what a Mac native provider ends up with under `macNative` when it stores the given value there
-const buildMacNativeOptions = (stored: unknown): LlmProviderSettings['macNative'] | undefined => {
+// what a Local provider ends up with under `local` when it stores the given value there
+const buildLocalOptions = (stored: unknown): LlmProviderSettings['local'] | undefined => {
   const built = new TestSettingsDal().buildSettingsForTest({
     defaults: defaultSettings,
     parsed: {
@@ -467,24 +494,24 @@ const buildMacNativeOptions = (stored: unknown): LlmProviderSettings['macNative'
           allowedModels: [],
           baseUrl: '',
           id: 'p-native',
-          kind: LlmProviderKind.MAC_NATIVE,
-          macNative: stored,
+          kind: LlmProviderKind.LOCAL,
+          local: stored,
         } as unknown as LlmProviderSettings,
       ],
     },
   })
 
-  return built.llmProviders[0]?.macNative
+  return built.llmProviders[0]?.local
 }
 
-describe('SettingsDal Mac native idle unload seconds', () => {
+describe('SettingsDal Local idle unload seconds', () => {
   const buildWithIdleUnloadSeconds = (storedValues: unknown[]): (number | undefined)[] => {
     return storedValues.map((stored) => {
-      return buildMacNativeOptions(stored)?.idleUnloadSeconds
+      return buildLocalOptions(stored)?.idleUnloadSeconds
     })
   }
 
-  it('fills the default idle unload time into a Mac native provider that stores none, or nothing usable', () => {
+  it('fills the default idle unload time into a Local provider that stores none, or nothing usable', () => {
     const storedValues: unknown[] = [
       undefined,
       null,
@@ -498,19 +525,19 @@ describe('SettingsDal Mac native idle unload seconds', () => {
 
     expect(buildWithIdleUnloadSeconds(storedValues)).toEqual(
       storedValues.map(() => {
-        return MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT
+        return LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT
       }),
     )
   })
 
   it('keeps a stored idle unload time that lies inside the allowed range, both bounds included', () => {
-    const storedValues = [MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN, 120, MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX]
+    const storedValues = [LOCAL_IDLE_UNLOAD_SECONDS_MIN, 120, LOCAL_IDLE_UNLOAD_SECONDS_MAX]
 
     expect(
       buildWithIdleUnloadSeconds([
-        { idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN },
+        { idleUnloadSeconds: LOCAL_IDLE_UNLOAD_SECONDS_MIN },
         { idleUnloadSeconds: 120 },
-        { idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX },
+        { idleUnloadSeconds: LOCAL_IDLE_UNLOAD_SECONDS_MAX },
       ]),
     ).toEqual(storedValues)
   })
@@ -526,19 +553,19 @@ describe('SettingsDal Mac native idle unload seconds', () => {
     ])
 
     expect(built).toEqual([
-      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
-      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
-      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
+      LOCAL_IDLE_UNLOAD_SECONDS_MIN,
+      LOCAL_IDLE_UNLOAD_SECONDS_MIN,
+      LOCAL_IDLE_UNLOAD_SECONDS_MIN,
       30,
-      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
-      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
+      LOCAL_IDLE_UNLOAD_SECONDS_MAX,
+      LOCAL_IDLE_UNLOAD_SECONDS_MAX,
     ])
   })
 
-  it('keeps a stored Mac native provider whole', () => {
-    const stored = macNativeProvider({
+  it('keeps a stored Local provider whole', () => {
+    const stored = localProvider({
       allowedModels: ['alpha', 'beta'],
-      macNative: { contextTokens: 4096, idleUnloadSeconds: 120 },
+      local: { contextTokens: 4096, idleUnloadSeconds: 120 },
     })
 
     const built = new TestSettingsDal().buildSettingsForTest({
@@ -549,25 +576,25 @@ describe('SettingsDal Mac native idle unload seconds', () => {
     expect(built.llmProviders).toStrictEqual([stored])
   })
 
-  it('gives a Mac native provider without a name its kind label, next to the defaulted idle unload time', () => {
+  it('gives a Local provider without a name its kind label, next to the defaulted idle unload time', () => {
     const built = new TestSettingsDal().buildSettingsForTest({
       defaults: defaultSettings,
       parsed: {
-        llmProviders: [{ id: 'p-native', kind: LlmProviderKind.MAC_NATIVE } as LlmProviderSettings],
+        llmProviders: [{ id: 'p-native', kind: LlmProviderKind.LOCAL } as LlmProviderSettings],
       },
     })
 
-    expect(built.llmProviders).toStrictEqual([macNativeProvider()])
+    expect(built.llmProviders).toStrictEqual([localProvider()])
   })
 
-  it('keeps the idle unload time on Mac native providers only', () => {
+  it('keeps the idle unload time on Local providers only', () => {
     const built = new TestSettingsDal().buildSettingsForTest({
       defaults: defaultSettings,
       parsed: {
         llmProviders: [
-          anthropicProvider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
-          ollamaProvider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
-          zaiProvider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
+          anthropicProvider({ local: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
+          ollamaProvider({ local: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
+          zaiProvider({ local: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
         ],
       },
     })
@@ -575,24 +602,24 @@ describe('SettingsDal Mac native idle unload seconds', () => {
     expect(built.llmProviders).toStrictEqual([anthropicProvider(), ollamaProvider(), zaiProvider()])
   })
 
-  it('drops stored Ollama options from a Mac native provider', () => {
+  it('drops stored Ollama options from a Local provider', () => {
     const built = new TestSettingsDal().buildSettingsForTest({
       defaults: defaultSettings,
-      parsed: { llmProviders: [macNativeProvider({ ollama: { contextTokens: 4096 } })] },
+      parsed: { llmProviders: [localProvider({ ollama: { contextTokens: 4096 } })] },
     })
 
-    expect(built.llmProviders).toStrictEqual([macNativeProvider()])
+    expect(built.llmProviders).toStrictEqual([localProvider()])
   })
 })
 
-describe('SettingsDal Mac native context length', () => {
+describe('SettingsDal Local context length', () => {
   const buildWithContextTokens = (storedValues: unknown[]): (number | undefined)[] => {
     return storedValues.map((stored) => {
-      return buildMacNativeOptions(stored)?.contextTokens
+      return buildLocalOptions(stored)?.contextTokens
     })
   }
 
-  it('fills the default context length into a Mac native provider that stores none, or nothing usable', () => {
+  it('fills the default context length into a Local provider that stores none, or nothing usable', () => {
     const storedValues: unknown[] = [
       undefined,
       null,
@@ -633,20 +660,20 @@ describe('SettingsDal Mac native context length', () => {
   })
 
   it('keeps the context length next to the idle unload time, and the other way round', () => {
-    expect(buildMacNativeOptions({ contextTokens: 4096, idleUnloadSeconds: 120 })).toEqual({
+    expect(buildLocalOptions({ contextTokens: 4096, idleUnloadSeconds: 120 })).toEqual({
       contextTokens: 4096,
       idleUnloadSeconds: 120,
     })
   })
 
-  it('drops a stored Mac native context length from providers of other kinds, which keep their own', () => {
+  it('drops a stored Local context length from providers of other kinds, which keep their own', () => {
     const built = new TestSettingsDal().buildSettingsForTest({
       defaults: defaultSettings,
       parsed: {
         llmProviders: [
-          anthropicProvider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
+          anthropicProvider({ local: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
           ollamaProvider({
-            macNative: { contextTokens: 4096, idleUnloadSeconds: 120 },
+            local: { contextTokens: 4096, idleUnloadSeconds: 120 },
             ollama: { contextTokens: 2048 },
           }),
         ],
@@ -665,7 +692,7 @@ describe('SettingsDal provider thinking', () => {
         llmProviders: [
           ollamaProvider({ isThinkingEnabled: true }),
           zaiProvider({ isThinkingEnabled: true }),
-          macNativeProvider({ isThinkingEnabled: true }),
+          localProvider({ isThinkingEnabled: true }),
         ],
       },
     })
@@ -673,7 +700,7 @@ describe('SettingsDal provider thinking', () => {
     expect(built.llmProviders).toStrictEqual([
       ollamaProvider({ isThinkingEnabled: true }),
       zaiProvider({ isThinkingEnabled: true }),
-      macNativeProvider({ isThinkingEnabled: true }),
+      localProvider({ isThinkingEnabled: true, name: 'Local 2' }),
     ])
   })
 
@@ -841,6 +868,198 @@ describe('SettingsDal legacy file migration', () => {
   })
 })
 
+describe('SettingsDal Local provider rename migration', () => {
+  it('moves a provider of the former kind over with its options, its default name and its default models', () => {
+    const built = new TestSettingsDal().loadForTest({ defaults: defaultSettings, stored: legacyLocalProviderParsed })
+
+    expect(built.llmProviders).toStrictEqual([anthropicProvider(), migratedLocalProvider()])
+    expect(Object.keys(built.llmProviders[1])).not.toContain('macNative')
+    expect(built.grammarLlmModel).toBe('Local/gemma-4-12b-it-qat-q4_0')
+    expect(built.askLlmModel).toBe('Local/gemma-4-e4b_q4_0-it')
+  })
+
+  it('leaves the stored settings alone once no provider has the former kind', () => {
+    const stored = { ...legacyLocalProviderParsed, llmProviders: [anthropicProvider(), localProvider()] }
+    const migrated = new TestSettingsDal().migrateLegacySettingsForTest({ stored })
+
+    expect(migrated).toStrictEqual(stored)
+  })
+
+  it('takes a numbered name, and moves the default models to it, while another provider is already named Local', () => {
+    const built = new TestSettingsDal().loadForTest({
+      defaults: defaultSettings,
+      stored: { ...legacyLocalProviderParsed, llmProviders: [ollamaProvider(), legacyLocalProvider] },
+    })
+
+    expect(built.llmProviders).toStrictEqual([ollamaProvider(), migratedLocalProvider({ name: 'Local 2' })])
+    expect(built.grammarLlmModel).toBe('Local 2/gemma-4-12b-it-qat-q4_0')
+    expect(built.askLlmModel).toBe('Local 2/gemma-4-e4b_q4_0-it')
+  })
+
+  it('takes a numbered name while a provider of the former kind already carries the new name', () => {
+    const built = new TestSettingsDal().loadForTest({
+      defaults: defaultSettings,
+      stored: {
+        ...legacyLocalProviderParsed,
+        llmProviders: [{ ...legacyLocalProvider, id: 'p-native-2', name: 'Local' }, legacyLocalProvider],
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([
+      migratedLocalProvider({ id: 'p-native-2', name: 'Local' }),
+      migratedLocalProvider({ name: 'Local 2' }),
+    ])
+    expect(built.grammarLlmModel).toBe('Local 2/gemma-4-12b-it-qat-q4_0')
+    expect(built.askLlmModel).toBe('Local 2/gemma-4-e4b_q4_0-it')
+  })
+
+  it('moves a provider that carries a numbered former default name too, with its default models', () => {
+    const built = new TestSettingsDal().loadForTest({
+      defaults: defaultSettings,
+      stored: {
+        ...legacyLocalProviderParsed,
+        grammarLlmModel: 'Mac native 2/gemma-4-e4b_q4_0-it',
+        llmProviders: [legacyLocalProvider, { ...legacyLocalProvider, id: 'p-native-2', name: 'Mac native 2' }],
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([
+      migratedLocalProvider(),
+      migratedLocalProvider({ id: 'p-native-2', name: 'Local 2' }),
+    ])
+    expect(built.grammarLlmModel).toBe('Local 2/gemma-4-e4b_q4_0-it')
+    expect(built.askLlmModel).toBe('Local/gemma-4-e4b_q4_0-it')
+  })
+
+  it('numbers every provider of the former kind behind a provider that is already named Local', () => {
+    const built = new TestSettingsDal().loadForTest({
+      defaults: defaultSettings,
+      stored: {
+        ...legacyLocalProviderParsed,
+        llmProviders: [
+          ollamaProvider(),
+          legacyLocalProvider,
+          { ...legacyLocalProvider, id: 'p-native-2', name: 'Mac native 2' },
+        ],
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([
+      ollamaProvider(),
+      migratedLocalProvider({ name: 'Local 2' }),
+      migratedLocalProvider({ id: 'p-native-2', name: 'Local 3' }),
+    ])
+    expect(built.grammarLlmModel).toBe('Local 2/gemma-4-12b-it-qat-q4_0')
+  })
+
+  it('keeps a name that only starts like a former default name', () => {
+    const built = new TestSettingsDal().loadForTest({
+      defaults: defaultSettings,
+      stored: {
+        ...legacyLocalProviderParsed,
+        grammarLlmModel: 'Mac native lab/gemma-4-12b-it-qat-q4_0',
+        llmProviders: [{ ...legacyLocalProvider, name: 'Mac native lab' }],
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([migratedLocalProvider({ name: 'Mac native lab' })])
+    expect(built.grammarLlmModel).toBe('Mac native lab/gemma-4-12b-it-qat-q4_0')
+  })
+
+  it('keeps a name the user chose, with the default models that point at it', () => {
+    const built = new TestSettingsDal().loadForTest({
+      defaults: defaultSettings,
+      stored: {
+        ...legacyLocalProviderParsed,
+        grammarLlmModel: 'My Mac/gemma-4-12b-it-qat-q4_0',
+        llmProviders: [anthropicProvider(), { ...legacyLocalProvider, name: 'My Mac' }],
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([anthropicProvider(), migratedLocalProvider({ name: 'My Mac' })])
+    expect(built.grammarLlmModel).toBe('My Mac/gemma-4-12b-it-qat-q4_0')
+    expect(built.askLlmModel).toBe('')
+  })
+
+  it('leaves the default models of another provider alone, also while that provider carries the former name', () => {
+    const built = new TestSettingsDal().loadForTest({
+      defaults: defaultSettings,
+      stored: {
+        ...legacyLocalProviderParsed,
+        askLlmModel: 'Mac native/llama3.1:latest',
+        grammarLlmModel: 'Mac native/llama3.1:latest',
+        llmProviders: [ollamaProvider({ name: 'Mac native' }), { ...legacyLocalProvider, name: 'My Mac' }],
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([
+      ollamaProvider({ name: 'Mac native' }),
+      migratedLocalProvider({ name: 'My Mac' }),
+    ])
+    expect(built.askLlmModel).toBe('Mac native/llama3.1:latest')
+    expect(built.grammarLlmModel).toBe('Mac native/llama3.1:latest')
+  })
+
+  it('keeps options that are already stored under the new field', () => {
+    const built = new TestSettingsDal().loadForTest({
+      defaults: defaultSettings,
+      stored: {
+        ...legacyLocalProviderParsed,
+        llmProviders: [{ ...legacyLocalProvider, local: { contextTokens: 2048, idleUnloadSeconds: 30 } }],
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([
+      migratedLocalProvider({ local: { contextTokens: 2048, idleUnloadSeconds: 30 } }),
+    ])
+  })
+
+  it('falls back to the default options for a provider of the former kind that stores nothing usable', () => {
+    const storedOptions: unknown[] = ['garbage', undefined, null, { contextTokens: 'many', idleUnloadSeconds: 'soon' }]
+    const builtProviders = storedOptions.map((storedMacNative) => {
+      const built = new TestSettingsDal().loadForTest({
+        defaults: defaultSettings,
+        stored: {
+          ...legacyLocalProviderParsed,
+          llmProviders: [{ ...legacyLocalProvider, macNative: storedMacNative }],
+        },
+      })
+
+      return built.llmProviders[0]
+    })
+    const expectedProvider = localProvider({ allowedModels: legacyLocalProvider.allowedModels })
+
+    expect(builtProviders).toStrictEqual([expectedProvider, expectedProvider, expectedProvider, expectedProvider])
+  })
+
+  it('survives unusable entries next to the provider of the former kind', () => {
+    const built = new TestSettingsDal().loadForTest({
+      defaults: defaultSettings,
+      stored: { ...legacyLocalProviderParsed, llmProviders: [null, 'junk', legacyLocalProvider] },
+    })
+
+    expect(built.llmProviders).toStrictEqual([migratedLocalProvider()])
+    expect(built.grammarLlmModel).toBe('Local/gemma-4-12b-it-qat-q4_0')
+  })
+
+  it('keeps loading a file whose default models are null, the way it did before the rename', () => {
+    const built = new TestSettingsDal().loadForTest({
+      defaults: defaultSettings,
+      stored: {
+        ...legacyLocalProviderParsed,
+        askLlmModel: null,
+        askPrompt: 'Answer like a support agent.',
+        grammarLlmModel: null,
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([anthropicProvider(), migratedLocalProvider()])
+    expect(built.askLlmModel).toBe('')
+    expect(built.grammarLlmModel).toBe('')
+    expect(built.askPrompt).toBe('Answer like a support agent.')
+  })
+})
+
 describe('SettingsDal other settings', () => {
   it('fills the defaults when the persisted settings are empty', () => {
     const built = new TestSettingsDal().buildSettingsForTest({ defaults: defaultSettings, parsed: {} })
@@ -936,6 +1155,25 @@ describe('SettingsDal file round trip', () => {
     expect(updated.askLlmModel).toBe('Renamed/llama3.1')
     expect(persistedAfterUpdate).toEqual(updated)
     expect(changes).toEqual([updated])
+  })
+
+  it('moves a provider of the former Local kind over on init and persists the new shape', () => {
+    const directoryPath = fs.mkdtempSync(path.join(os.tmpdir(), 'message-assistant-settings-'))
+    const filePath = path.join(directoryPath, 'settings.json')
+    fs.writeFileSync(filePath, JSON.stringify(legacyLocalProviderParsed), 'utf8')
+
+    const dal = new TempFileSettingsDal(filePath)
+    const loaded = dal.init()
+    const reloaded = dal.init()
+    const persistedAfterInit = JSON.parse(fs.readFileSync(filePath, 'utf8')) as unknown
+    fs.rmSync(directoryPath, { force: true, recursive: true })
+
+    expect(loaded.llmProviders).toStrictEqual([anthropicProvider(), migratedLocalProvider()])
+    expect(loaded.grammarLlmModel).toBe('Local/gemma-4-12b-it-qat-q4_0')
+    expect(reloaded).toStrictEqual(loaded)
+    expect(persistedAfterInit).toEqual(loaded)
+    expect(JSON.stringify(persistedAfterInit)).not.toContain('MAC_NATIVE')
+    expect(JSON.stringify(persistedAfterInit)).not.toContain('macNative')
   })
 
   it('starts from the defaults and persists them when the file does not exist yet', () => {

@@ -1,4 +1,4 @@
-// Supplements: no mac-native-model-dal.contract.yaml exists on purpose. MacNativeModelDal imports
+// Supplements: no local-model-dal.contract.yaml exists on purpose. LocalModelDal imports
 // `#src/main/util/path-util`, which reads `electron` while the module loads, and the contract
 // runner imports its subject through Node's native loader, which cannot resolve the extensionless
 // `#src/*` runtime imports. Covered here against the real file system in a throwaway user data
@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { MacNativeModelDal } from '#src/main/dal/mac-native-model-dal'
+import { LocalModelDal } from '#src/main/dal/local-model-dal'
 
 const mocks = vi.hoisted(() => {
   return { userDataPath: '' }
@@ -26,7 +26,7 @@ vi.mock('electron', () => ({
   },
 }))
 
-const dal = new MacNativeModelDal()
+const dal = new LocalModelDal()
 
 const invalidIdMessage =
   'It must start with a lowercase letter, digit or "_", and may then contain lowercase letters, digits, ".", "_" and "-".'
@@ -56,14 +56,14 @@ const append = async (filePath: string, chunk: string): Promise<void> => {
 
 // every test gets its own user data folder, so that nothing it writes outlives it
 beforeEach(() => {
-  mocks.userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'message-assistant-mac-native-model-'))
+  mocks.userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'message-assistant-local-model-'))
 })
 
 afterEach(() => {
   fs.rmSync(mocks.userDataPath, { force: true, recursive: true })
 })
 
-describe('MacNativeModelDal model detection', () => {
+describe('LocalModelDal model detection', () => {
   it('lists a folder as a model only when it holds a root-level GGUF file that is not the vision projector', () => {
     write('model/alpha/model.gguf', 'G') // plain weights
     write('model/beta/mmproj-model.gguf', 'G') // projector only
@@ -126,7 +126,7 @@ describe('MacNativeModelDal model detection', () => {
   })
 })
 
-describe('MacNativeModelDal model id validation', () => {
+describe('LocalModelDal model id validation', () => {
   it.each(['a', 'abc', '0', 'a.b', 'a_b', 'a-b', 'model.q4_k_m', 'gemma-4-e4b_q4_0-it'])(
     'accepts the model id "%s"',
     (modelId) => {
@@ -162,7 +162,7 @@ describe('MacNativeModelDal model id validation', () => {
   })
 })
 
-describe('MacNativeModelDal manifest', () => {
+describe('LocalModelDal manifest', () => {
   it('round trips the manifest of a model and creates its folder', async () => {
     await dal.writeManifest({ manifest, modelId: 'alpha' })
 
@@ -201,7 +201,7 @@ describe('MacNativeModelDal manifest', () => {
   })
 })
 
-describe('MacNativeModelDal verification', () => {
+describe('LocalModelDal verification', () => {
   it('counts a model as installed while its manifest says nothing about verification, as earlier builds wrote it', () => {
     write('model/legacy/model.gguf', 'G')
     write('model/legacy/model.json', JSON.stringify(manifest))
@@ -273,7 +273,7 @@ describe('MacNativeModelDal verification', () => {
   })
 })
 
-describe('MacNativeModelDal staging', () => {
+describe('LocalModelDal staging', () => {
   it('keeps staging in a hidden folder next to the models, and never lists it as a model', async () => {
     const staging = path.join(modelRootPath(), '.staging', 'alpha')
 
@@ -339,7 +339,7 @@ describe('MacNativeModelDal staging', () => {
   })
 })
 
-describe('MacNativeModelDal file helpers', () => {
+describe('LocalModelDal file helpers', () => {
   it('lists the file paths of a folder, nested ones included, in order', async () => {
     write('model/.staging/alpha/b.txt')
     write('model/.staging/alpha/a/c.txt')

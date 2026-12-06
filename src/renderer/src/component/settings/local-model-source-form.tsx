@@ -4,9 +4,9 @@ import { useRef, useState } from 'react'
 import { Select, type SelectOption } from '#src/renderer/src/component/ui/select'
 import { formatSingleton } from '#src/renderer/src/lib/format'
 import { ipcError } from '#src/renderer/src/lib/ipc-error'
-import { useMacNativeModelStore } from '#src/renderer/src/store/mac-native-model'
+import { useLocalModelStore } from '#src/renderer/src/store/local-model'
 import { HuggingFaceRepoUtil } from '#src/shared/llm/hugging-face-repo-util'
-import type { MacNativeModelDownloadOption, MacNativeModelRepo } from '#src/shared/types'
+import type { LocalModelDownloadOption, LocalModelRepo } from '#src/shared/types'
 
 type SourceFormStatus =
   | { errorMessage: string; state: 'error' }
@@ -15,8 +15,8 @@ type SourceFormStatus =
   | {
       errorMessage: string | null
       isStarting: boolean
-      repo: MacNativeModelRepo
-      selectedOption: MacNativeModelDownloadOption
+      repo: LocalModelRepo
+      selectedOption: LocalModelDownloadOption
       state: 'picking'
     }
 
@@ -28,11 +28,11 @@ const ERROR_TEXT_CLASS_NAME = 'text-xs text-amber-700 dark:text-amber-400 break-
 const INPUT_CLASS_NAME =
   'px-3 py-1.5 text-sm rounded-lg border border-mid-gray/40 bg-mid-gray/10 placeholder:text-text/40 focus:outline-none focus:ring-1 focus:ring-logo-primary'
 
-export function MacNativeModelSourceForm(props: {
-  onDownload: (params: { option: MacNativeModelDownloadOption; repoId: string }) => Promise<void>
+export function LocalModelSourceForm(props: {
+  onDownload: (params: { option: LocalModelDownloadOption; repoId: string }) => Promise<void>
 }): React.JSX.Element {
   const { onDownload } = props
-  const inspectRepo = useMacNativeModelStore((s) => s.inspectRepo)
+  const inspectRepo = useLocalModelStore((s) => s.inspectRepo)
   const [repoInput, setRepoInput] = useState('')
   const [status, setStatus] = useState<SourceFormStatus>({ state: 'idle' })
   const requestRef = useRef(0)
@@ -133,7 +133,7 @@ export function MacNativeModelSourceForm(props: {
     return <Search size={12} />
   }
 
-  function getOption(params: { option: MacNativeModelDownloadOption }): SelectOption<string> {
+  function getOption(params: { option: LocalModelDownloadOption }): SelectOption<string> {
     const { option } = params
 
     return {
@@ -175,7 +175,7 @@ export function MacNativeModelSourceForm(props: {
     setStatus({ ...status, selectedOption })
   }
 
-  function getPreselectedOption(params: { repo: MacNativeModelRepo }): MacNativeModelDownloadOption {
+  function getPreselectedOption(params: { repo: LocalModelRepo }): LocalModelDownloadOption {
     const { repo } = params
     const parsedInput = new HuggingFaceRepoUtil().parseInput({ input: repoInput })
     const linkedOption = repo.options.find((option) => {
@@ -209,7 +209,7 @@ export function MacNativeModelSourceForm(props: {
     }
   }
 
-  async function handleInspectedRepo(params: { repo: MacNativeModelRepo; requestId: number }): Promise<void> {
+  async function handleInspectedRepo(params: { repo: LocalModelRepo; requestId: number }): Promise<void> {
     const { repo, requestId } = params
     if (repo.options.length === 0) {
       setStatus({ errorMessage: 'The repository offers no GGUF model.', state: 'error' })

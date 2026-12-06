@@ -1,5 +1,5 @@
-// Supplements: no mac-native-model.contract.yaml exists on purpose.
-// Covers: the Mac native model store the provider settings rely on. load() takes the capabilities,
+// Supplements: no local-model.contract.yaml exists on purpose.
+// Covers: the Local model store the provider settings rely on. load() takes the capabilities,
 // the engine status and the models from three main process calls and keeps the previous value of a
 // call that fails; the three event subscriptions are registered once and each one updates its own
 // slice; a download entry is kept through queued, downloading, verifying, error and cancelled and
@@ -13,25 +13,25 @@
 // of the module through vi.resetModules.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { useMacNativeModelStore } from '#src/renderer/src/store/mac-native-model'
-import { MAC_NATIVE_MODEL_CATALOG } from '#src/shared/llm/mac-native-model-catalog'
+import type { useLocalModelStore } from '#src/renderer/src/store/local-model'
+import { LOCAL_MODEL_CATALOG } from '#src/shared/llm/local-model-catalog'
 import type {
   AppCapabilities,
-  MacNativeEngineStatus,
-  MacNativeModel,
-  MacNativeModelDownloadOption,
-  MacNativeModelDownloadProgress,
-  MacNativeModelDownloadState,
-  MacNativeModelRepo,
+  LocalEngineStatus,
+  LocalModel,
+  LocalModelDownloadOption,
+  LocalModelDownloadProgress,
+  LocalModelDownloadState,
+  LocalModelRepo,
 } from '#src/shared/types'
 
 type LoadedSlices = {
   capabilities: AppCapabilities | null
-  engineStatus: MacNativeEngineStatus | null
-  models: MacNativeModel[] | null
+  engineStatus: LocalEngineStatus | null
+  models: LocalModel[] | null
 }
 
-type MacNativeModelStoreHook = typeof useMacNativeModelStore
+type LocalModelStoreHook = typeof useLocalModelStore
 
 const apiMock = vi.hoisted(() => {
   const downloadListeners: unknown[] = []
@@ -40,75 +40,75 @@ const apiMock = vi.hoisted(() => {
   const unsubscribe = vi.fn()
 
   return {
-    cancelMacNativeModelDownload: vi.fn(),
+    cancelLocalModelDownload: vi.fn(),
     downloadListeners,
-    downloadMacNativeModel: vi.fn(),
+    downloadLocalModel: vi.fn(),
     engineStatusListeners,
     getAppCapabilities: vi.fn(),
-    getMacNativeEngineStatus: vi.fn(),
-    inspectMacNativeModelRepo: vi.fn(),
-    listMacNativeModels: vi.fn(),
+    getLocalEngineStatus: vi.fn(),
+    inspectLocalModelRepo: vi.fn(),
+    listLocalModels: vi.fn(),
     modelListeners,
-    onMacNativeEngineStatusChanged: vi.fn((cb: unknown) => {
+    onLocalEngineStatusChanged: vi.fn((cb: unknown) => {
       engineStatusListeners.push(cb)
 
       return unsubscribe
     }),
-    onMacNativeModelDownloadChanged: vi.fn((cb: unknown) => {
+    onLocalModelDownloadChanged: vi.fn((cb: unknown) => {
       downloadListeners.push(cb)
 
       return unsubscribe
     }),
-    onMacNativeModelsChanged: vi.fn((cb: unknown) => {
+    onLocalModelsChanged: vi.fn((cb: unknown) => {
       modelListeners.push(cb)
 
       return unsubscribe
     }),
-    removeMacNativeModel: vi.fn(),
+    removeLocalModel: vi.fn(),
     unsubscribe,
   }
 })
 
 vi.mock('#src/renderer/src/api', () => ({
   api: {
-    cancelMacNativeModelDownload: apiMock.cancelMacNativeModelDownload,
-    downloadMacNativeModel: apiMock.downloadMacNativeModel,
+    cancelLocalModelDownload: apiMock.cancelLocalModelDownload,
+    downloadLocalModel: apiMock.downloadLocalModel,
     getAppCapabilities: apiMock.getAppCapabilities,
-    getMacNativeEngineStatus: apiMock.getMacNativeEngineStatus,
-    inspectMacNativeModelRepo: apiMock.inspectMacNativeModelRepo,
-    listMacNativeModels: apiMock.listMacNativeModels,
-    onMacNativeEngineStatusChanged: apiMock.onMacNativeEngineStatusChanged,
-    onMacNativeModelDownloadChanged: apiMock.onMacNativeModelDownloadChanged,
-    onMacNativeModelsChanged: apiMock.onMacNativeModelsChanged,
-    removeMacNativeModel: apiMock.removeMacNativeModel,
+    getLocalEngineStatus: apiMock.getLocalEngineStatus,
+    inspectLocalModelRepo: apiMock.inspectLocalModelRepo,
+    listLocalModels: apiMock.listLocalModels,
+    onLocalEngineStatusChanged: apiMock.onLocalEngineStatusChanged,
+    onLocalModelDownloadChanged: apiMock.onLocalModelDownloadChanged,
+    onLocalModelsChanged: apiMock.onLocalModelsChanged,
+    removeLocalModel: apiMock.removeLocalModel,
   },
 }))
 
-const catalogModel = MAC_NATIVE_MODEL_CATALOG[0]
+const catalogModel = LOCAL_MODEL_CATALOG[0]
 
-const supportedCapabilities: AppCapabilities = { isMacNativeLlmSupported: true, macNativeLlmUnsupportedReason: null }
+const supportedCapabilities: AppCapabilities = { isLocalLlmSupported: true, localLlmUnsupportedReason: null }
 
-const idleEngineStatus: MacNativeEngineStatus = { isActive: false, modelId: null }
+const idleEngineStatus: LocalEngineStatus = { isActive: false, modelId: null }
 
-const gemmaOnDisk: MacNativeModel = {
+const gemmaOnDisk: LocalModel = {
   id: catalogModel.id,
   repoId: catalogModel.repoId,
   sizeBytes: catalogModel.sizeBytes,
   title: catalogModel.title,
 }
 
-const customModel: MacNativeModel = { id: 'qwen2.5-7b-instruct', repoId: 'owner/repo', sizeBytes: 1, title: 'custom' }
+const customModel: LocalModel = { id: 'qwen2.5-7b-instruct', repoId: 'owner/repo', sizeBytes: 1, title: 'custom' }
 
-const downloadOption: MacNativeModelDownloadOption = {
+const downloadOption: LocalModelDownloadOption = {
   modelId: 'qwen2.5-7b-instruct',
   sizeBytes: 4670482121,
   title: 'qwen2.5-7b-instruct-q4_k_m.gguf',
   weightPath: 'qwen2.5-7b-instruct-q4_k_m.gguf',
 }
 
-const repo: MacNativeModelRepo = { options: [downloadOption], repoId: 'owner/repo' }
+const repo: LocalModelRepo = { options: [downloadOption], repoId: 'owner/repo' }
 
-const progress = (overrides: Partial<MacNativeModelDownloadProgress> = {}): MacNativeModelDownloadProgress => {
+const progress = (overrides: Partial<LocalModelDownloadProgress> = {}): LocalModelDownloadProgress => {
   return {
     errorMessage: null,
     modelId: catalogModel.id,
@@ -119,11 +119,11 @@ const progress = (overrides: Partial<MacNativeModelDownloadProgress> = {}): MacN
   }
 }
 
-const loadFreshStore = async (): Promise<MacNativeModelStoreHook> => {
+const loadFreshStore = async (): Promise<LocalModelStoreHook> => {
   vi.resetModules()
-  const storeModule = await import('#src/renderer/src/store/mac-native-model')
+  const storeModule = await import('#src/renderer/src/store/local-model')
 
-  return storeModule.useMacNativeModelStore
+  return storeModule.useLocalModelStore
 }
 
 beforeEach(() => {
@@ -135,22 +135,22 @@ beforeEach(() => {
   apiMock.downloadListeners.length = 0
   apiMock.engineStatusListeners.length = 0
   apiMock.modelListeners.length = 0
-  apiMock.downloadMacNativeModel.mockResolvedValue(true)
+  apiMock.downloadLocalModel.mockResolvedValue(true)
   apiMock.getAppCapabilities.mockResolvedValue(supportedCapabilities)
-  apiMock.getMacNativeEngineStatus.mockResolvedValue(idleEngineStatus)
-  apiMock.inspectMacNativeModelRepo.mockResolvedValue(repo)
-  apiMock.listMacNativeModels.mockResolvedValue([gemmaOnDisk])
-  apiMock.removeMacNativeModel.mockResolvedValue(true)
+  apiMock.getLocalEngineStatus.mockResolvedValue(idleEngineStatus)
+  apiMock.inspectLocalModelRepo.mockResolvedValue(repo)
+  apiMock.listLocalModels.mockResolvedValue([gemmaOnDisk])
+  apiMock.removeLocalModel.mockResolvedValue(true)
 })
 
-describe('MacNativeModelStore.load', () => {
+describe('LocalModelStore.load', () => {
   it('starts with nothing loaded', async () => {
     const store = await loadFreshStore()
 
     expect(store.getState()).toMatchObject({ capabilities: null, downloads: [], engineStatus: null, models: null })
-    expect(apiMock.onMacNativeModelsChanged).not.toHaveBeenCalled()
-    expect(apiMock.onMacNativeModelDownloadChanged).not.toHaveBeenCalled()
-    expect(apiMock.onMacNativeEngineStatusChanged).not.toHaveBeenCalled()
+    expect(apiMock.onLocalModelsChanged).not.toHaveBeenCalled()
+    expect(apiMock.onLocalModelDownloadChanged).not.toHaveBeenCalled()
+    expect(apiMock.onLocalEngineStatusChanged).not.toHaveBeenCalled()
   })
 
   it('takes the capabilities, the engine status and the models from the main process', async () => {
@@ -164,14 +164,14 @@ describe('MacNativeModelStore.load', () => {
     expect(state.models).toEqual([gemmaOnDisk])
     expect(state.downloads).toEqual([])
     expect(apiMock.getAppCapabilities).toHaveBeenCalledTimes(1)
-    expect(apiMock.getMacNativeEngineStatus).toHaveBeenCalledTimes(1)
-    expect(apiMock.listMacNativeModels).toHaveBeenCalledTimes(1)
+    expect(apiMock.getLocalEngineStatus).toHaveBeenCalledTimes(1)
+    expect(apiMock.listLocalModels).toHaveBeenCalledTimes(1)
   })
 
   it.each([
     { apiMember: 'getAppCapabilities', slice: 'capabilities' },
-    { apiMember: 'getMacNativeEngineStatus', slice: 'engineStatus' },
-    { apiMember: 'listMacNativeModels', slice: 'models' },
+    { apiMember: 'getLocalEngineStatus', slice: 'engineStatus' },
+    { apiMember: 'listLocalModels', slice: 'models' },
   ] as const)('keeps the previous $slice while the other slices move on when $apiMember fails', async (testCase) => {
     const store = await loadFreshStore()
     const previousSlices: LoadedSlices = {
@@ -180,14 +180,14 @@ describe('MacNativeModelStore.load', () => {
       models: [gemmaOnDisk],
     }
     const nextSlices: LoadedSlices = {
-      capabilities: { isMacNativeLlmSupported: false, macNativeLlmUnsupportedReason: 'Needs Apple silicon' },
+      capabilities: { isLocalLlmSupported: false, localLlmUnsupportedReason: 'Needs Apple silicon' },
       engineStatus: { isActive: true, modelId: catalogModel.id },
       models: [customModel],
     }
     await store.getState().load()
     apiMock.getAppCapabilities.mockResolvedValue(nextSlices.capabilities)
-    apiMock.getMacNativeEngineStatus.mockResolvedValue(nextSlices.engineStatus)
-    apiMock.listMacNativeModels.mockResolvedValue(nextSlices.models)
+    apiMock.getLocalEngineStatus.mockResolvedValue(nextSlices.engineStatus)
+    apiMock.listLocalModels.mockResolvedValue(nextSlices.models)
     apiMock[testCase.apiMember].mockRejectedValueOnce(new Error('main process is gone'))
 
     await store.getState().load()
@@ -213,15 +213,15 @@ describe('MacNativeModelStore.load', () => {
     await store.getState().load()
     await store.getState().load()
 
-    expect(apiMock.onMacNativeModelsChanged).toHaveBeenCalledTimes(1)
-    expect(apiMock.onMacNativeModelDownloadChanged).toHaveBeenCalledTimes(1)
-    expect(apiMock.onMacNativeEngineStatusChanged).toHaveBeenCalledTimes(1)
+    expect(apiMock.onLocalModelsChanged).toHaveBeenCalledTimes(1)
+    expect(apiMock.onLocalModelDownloadChanged).toHaveBeenCalledTimes(1)
+    expect(apiMock.onLocalEngineStatusChanged).toHaveBeenCalledTimes(1)
     expect(apiMock.unsubscribe).not.toHaveBeenCalled()
   })
 })
 
-describe('MacNativeModelStore event subscriptions', () => {
-  let store: MacNativeModelStoreHook
+describe('LocalModelStore event subscriptions', () => {
+  let store: LocalModelStoreHook
 
   beforeEach(async () => {
     store = await loadFreshStore()
@@ -229,7 +229,7 @@ describe('MacNativeModelStore event subscriptions', () => {
   })
 
   it('replaces the models when the main process reports a change, and leaves the other slices alone', () => {
-    const onModelsChanged = apiMock.modelListeners[0] as (models: MacNativeModel[]) => void
+    const onModelsChanged = apiMock.modelListeners[0] as (models: LocalModel[]) => void
 
     onModelsChanged([customModel])
 
@@ -242,7 +242,7 @@ describe('MacNativeModelStore event subscriptions', () => {
   })
 
   it('replaces the engine status when the main process reports a change, and leaves the other slices alone', () => {
-    const onEngineStatusChanged = apiMock.engineStatusListeners[0] as (status: MacNativeEngineStatus) => void
+    const onEngineStatusChanged = apiMock.engineStatusListeners[0] as (status: LocalEngineStatus) => void
 
     onEngineStatusChanged({ isActive: true, modelId: catalogModel.id })
 
@@ -255,7 +255,7 @@ describe('MacNativeModelStore event subscriptions', () => {
   })
 
   it('tracks the download the main process reports, and leaves the other slices alone', () => {
-    const onDownloadChanged = apiMock.downloadListeners[0] as (download: MacNativeModelDownloadProgress) => void
+    const onDownloadChanged = apiMock.downloadListeners[0] as (download: LocalModelDownloadProgress) => void
 
     onDownloadChanged(progress({ receivedBytes: 10, state: 'downloading', totalBytes: 100 }))
     onDownloadChanged(progress({ receivedBytes: 100, state: 'downloading', totalBytes: 100 }))
@@ -269,14 +269,14 @@ describe('MacNativeModelStore event subscriptions', () => {
   })
 })
 
-describe('MacNativeModelStore download progress', () => {
-  let store: MacNativeModelStoreHook
+describe('LocalModelStore download progress', () => {
+  let store: LocalModelStoreHook
 
   beforeEach(async () => {
     store = await loadFreshStore()
   })
 
-  it.each<MacNativeModelDownloadState>(['queued', 'downloading', 'verifying', 'error', 'cancelled'])(
+  it.each<LocalModelDownloadState>(['queued', 'downloading', 'verifying', 'error', 'cancelled'])(
     'keeps a download that reports %s',
     (state) => {
       const reported = progress({ errorMessage: state === 'error' ? 'Disk full' : null, state })
@@ -312,8 +312,8 @@ describe('MacNativeModelStore download progress', () => {
   })
 })
 
-describe('MacNativeModelStore.downloadCatalogModel', () => {
-  let store: MacNativeModelStoreHook
+describe('LocalModelStore.downloadCatalogModel', () => {
+  let store: LocalModelStoreHook
 
   beforeEach(async () => {
     store = await loadFreshStore()
@@ -322,8 +322,8 @@ describe('MacNativeModelStore.downloadCatalogModel', () => {
   it('passes the id, the repository and the weight path of the catalog entry, and nothing else', async () => {
     await store.getState().downloadCatalogModel({ model: catalogModel })
 
-    expect(apiMock.downloadMacNativeModel).toHaveBeenCalledTimes(1)
-    expect(apiMock.downloadMacNativeModel).toHaveBeenCalledWith({
+    expect(apiMock.downloadLocalModel).toHaveBeenCalledTimes(1)
+    expect(apiMock.downloadLocalModel).toHaveBeenCalledWith({
       modelId: catalogModel.id,
       repoId: catalogModel.repoId,
       weightPath: catalogModel.weightPath,
@@ -332,7 +332,7 @@ describe('MacNativeModelStore.downloadCatalogModel', () => {
   })
 
   it('rejects when the main process does not start the download', async () => {
-    apiMock.downloadMacNativeModel.mockResolvedValue(false)
+    apiMock.downloadLocalModel.mockResolvedValue(false)
 
     await expect(store.getState().downloadCatalogModel({ model: catalogModel })).rejects.toThrow(
       'The download could not be started.',
@@ -340,15 +340,15 @@ describe('MacNativeModelStore.downloadCatalogModel', () => {
   })
 
   it('rejects with the error of the main process as it arrived', async () => {
-    const mainProcessError = new Error("Error invoking remote method 'macNative:download': Error: Disk full")
-    apiMock.downloadMacNativeModel.mockRejectedValueOnce(mainProcessError)
+    const mainProcessError = new Error("Error invoking remote method 'local:download': Error: Disk full")
+    apiMock.downloadLocalModel.mockRejectedValueOnce(mainProcessError)
 
     await expect(store.getState().downloadCatalogModel({ model: catalogModel })).rejects.toBe(mainProcessError)
   })
 })
 
-describe('MacNativeModelStore.downloadRepoModel', () => {
-  let store: MacNativeModelStoreHook
+describe('LocalModelStore.downloadRepoModel', () => {
+  let store: LocalModelStoreHook
 
   beforeEach(async () => {
     store = await loadFreshStore()
@@ -357,8 +357,8 @@ describe('MacNativeModelStore.downloadRepoModel', () => {
   it('passes the model id and the weight path of the option together with the repository', async () => {
     await store.getState().downloadRepoModel({ option: downloadOption, repoId: repo.repoId })
 
-    expect(apiMock.downloadMacNativeModel).toHaveBeenCalledTimes(1)
-    expect(apiMock.downloadMacNativeModel).toHaveBeenCalledWith({
+    expect(apiMock.downloadLocalModel).toHaveBeenCalledTimes(1)
+    expect(apiMock.downloadLocalModel).toHaveBeenCalledWith({
       modelId: downloadOption.modelId,
       repoId: repo.repoId,
       weightPath: downloadOption.weightPath,
@@ -366,7 +366,7 @@ describe('MacNativeModelStore.downloadRepoModel', () => {
   })
 
   it('rejects when the main process does not start the download', async () => {
-    apiMock.downloadMacNativeModel.mockResolvedValue(false)
+    apiMock.downloadLocalModel.mockResolvedValue(false)
 
     await expect(store.getState().downloadRepoModel({ option: downloadOption, repoId: repo.repoId })).rejects.toThrow(
       'The download could not be started.',
@@ -374,8 +374,8 @@ describe('MacNativeModelStore.downloadRepoModel', () => {
   })
 
   it('rejects with the error of the main process as it arrived', async () => {
-    const mainProcessError = new Error("Error invoking remote method 'macNative:download': Error: Disk full")
-    apiMock.downloadMacNativeModel.mockRejectedValueOnce(mainProcessError)
+    const mainProcessError = new Error("Error invoking remote method 'local:download': Error: Disk full")
+    apiMock.downloadLocalModel.mockRejectedValueOnce(mainProcessError)
 
     await expect(store.getState().downloadRepoModel({ option: downloadOption, repoId: repo.repoId })).rejects.toBe(
       mainProcessError,
@@ -383,8 +383,8 @@ describe('MacNativeModelStore.downloadRepoModel', () => {
   })
 })
 
-describe('MacNativeModelStore.cancelDownload', () => {
-  let store: MacNativeModelStoreHook
+describe('LocalModelStore.cancelDownload', () => {
+  let store: LocalModelStoreHook
 
   beforeEach(async () => {
     store = await loadFreshStore()
@@ -393,8 +393,8 @@ describe('MacNativeModelStore.cancelDownload', () => {
   it('asks the main process to cancel the download of the model', async () => {
     await store.getState().cancelDownload({ modelId: customModel.id })
 
-    expect(apiMock.cancelMacNativeModelDownload).toHaveBeenCalledTimes(1)
-    expect(apiMock.cancelMacNativeModelDownload).toHaveBeenCalledWith({ modelId: customModel.id })
+    expect(apiMock.cancelLocalModelDownload).toHaveBeenCalledTimes(1)
+    expect(apiMock.cancelLocalModelDownload).toHaveBeenCalledWith({ modelId: customModel.id })
   })
 
   it('leaves the tracked downloads to the main process, which reports the cancellation as an event', async () => {
@@ -406,34 +406,34 @@ describe('MacNativeModelStore.cancelDownload', () => {
   })
 
   it('rejects with the error of the main process as it arrived', async () => {
-    const mainProcessError = new Error("Error invoking remote method 'macNative:cancelDownload': Error: Engine busy")
-    apiMock.cancelMacNativeModelDownload.mockRejectedValueOnce(mainProcessError)
+    const mainProcessError = new Error("Error invoking remote method 'local:cancelDownload': Error: Engine busy")
+    apiMock.cancelLocalModelDownload.mockRejectedValueOnce(mainProcessError)
 
     await expect(store.getState().cancelDownload({ modelId: catalogModel.id })).rejects.toBe(mainProcessError)
   })
 })
 
-describe('MacNativeModelStore.removeModel', () => {
-  let store: MacNativeModelStoreHook
+describe('LocalModelStore.removeModel', () => {
+  let store: LocalModelStoreHook
 
   beforeEach(async () => {
     store = await loadFreshStore()
   })
 
   it('asks the main process to remove the model and drops it from the list', async () => {
-    apiMock.listMacNativeModels.mockResolvedValue([gemmaOnDisk, customModel])
+    apiMock.listLocalModels.mockResolvedValue([gemmaOnDisk, customModel])
     await store.getState().load()
 
     await store.getState().removeModel({ modelId: gemmaOnDisk.id })
 
-    expect(apiMock.removeMacNativeModel).toHaveBeenCalledTimes(1)
-    expect(apiMock.removeMacNativeModel).toHaveBeenCalledWith({ modelId: gemmaOnDisk.id })
+    expect(apiMock.removeLocalModel).toHaveBeenCalledTimes(1)
+    expect(apiMock.removeLocalModel).toHaveBeenCalledWith({ modelId: gemmaOnDisk.id })
     expect(store.getState().models).toEqual([customModel])
   })
 
   it('rejects and keeps the list when the main process does not remove the model', async () => {
     await store.getState().load()
-    apiMock.removeMacNativeModel.mockResolvedValue(false)
+    apiMock.removeLocalModel.mockResolvedValue(false)
 
     await expect(store.getState().removeModel({ modelId: gemmaOnDisk.id })).rejects.toThrow(
       'The model could not be removed.',
@@ -448,28 +448,28 @@ describe('MacNativeModelStore.removeModel', () => {
   })
 
   it('rejects with the error of the main process as it arrived', async () => {
-    const mainProcessError = new Error("Error invoking remote method 'macNative:remove': Error: File is busy")
-    apiMock.removeMacNativeModel.mockRejectedValueOnce(mainProcessError)
+    const mainProcessError = new Error("Error invoking remote method 'local:remove': Error: File is busy")
+    apiMock.removeLocalModel.mockRejectedValueOnce(mainProcessError)
 
     await expect(store.getState().removeModel({ modelId: gemmaOnDisk.id })).rejects.toBe(mainProcessError)
   })
 })
 
-describe('MacNativeModelStore.inspectRepo', () => {
+describe('LocalModelStore.inspectRepo', () => {
   it('asks the main process to inspect the input and returns what it found', async () => {
     const store = await loadFreshStore()
 
     const foundRepo = await store.getState().inspectRepo({ input: ' https://huggingface.co/owner/repo ' })
 
     expect(foundRepo).toBe(repo)
-    expect(apiMock.inspectMacNativeModelRepo).toHaveBeenCalledTimes(1)
-    expect(apiMock.inspectMacNativeModelRepo).toHaveBeenCalledWith({ input: ' https://huggingface.co/owner/repo ' })
+    expect(apiMock.inspectLocalModelRepo).toHaveBeenCalledTimes(1)
+    expect(apiMock.inspectLocalModelRepo).toHaveBeenCalledWith({ input: ' https://huggingface.co/owner/repo ' })
   })
 
   it('rejects with the error of the main process as it arrived', async () => {
     const store = await loadFreshStore()
-    const mainProcessError = new Error("Error invoking remote method 'macNative:inspectRepo': Error: Rate limited")
-    apiMock.inspectMacNativeModelRepo.mockRejectedValueOnce(mainProcessError)
+    const mainProcessError = new Error("Error invoking remote method 'local:inspectRepo': Error: Rate limited")
+    apiMock.inspectLocalModelRepo.mockRejectedValueOnce(mainProcessError)
 
     await expect(store.getState().inspectRepo({ input: 'owner/repo' })).rejects.toBe(mainProcessError)
   })

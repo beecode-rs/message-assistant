@@ -1,10 +1,10 @@
-// Supplements: no provider-card-mac-native.contract.yaml exists on purpose: ProviderCard is a React
+// Supplements: no provider-card-local.contract.yaml exists on purpose: ProviderCard is a React
 // component, which contract yaml cannot render, and its general rows are already covered by
 // provider-card.test.ts. Covered here, through server rendering with ReactSsrHarness, is what
-// changes for the Mac native kind: the connection rows give way to the context length row, the
+// changes for the Local kind: the connection rows give way to the context length row, the
 // idle unload row, the engine status line, the thinking switch and the model manager, the values
 // handed to those parts and the changes reported back on the provider, the explanation shown
-// while the Mac cannot run the engine, and where the kind shows up in the type list.
+// while the computer cannot run the engine, and where the kind shows up in the type list.
 // `#src/renderer/src/api` is mocked because provider-model-list, which the card imports, reads
 // `window.api`, absent outside Electron. The store module is mocked because a zustand store hands
 // a server render its initial state only.
@@ -17,22 +17,22 @@ import {
   renderedTreeUtil,
 } from '#src/renderer/src/component/settings/__tests__/rendered-tree-util'
 import { ContextTokensInput } from '#src/renderer/src/component/settings/context-tokens-input'
-import { MacNativeEngineStatusLine } from '#src/renderer/src/component/settings/mac-native-engine-status-line'
-import { MacNativeIdleUnloadInput } from '#src/renderer/src/component/settings/mac-native-idle-unload-input'
-import { MacNativeModelManager } from '#src/renderer/src/component/settings/mac-native-model-manager'
+import { LocalEngineStatusLine } from '#src/renderer/src/component/settings/local-engine-status-line'
+import { LocalIdleUnloadInput } from '#src/renderer/src/component/settings/local-idle-unload-input'
+import { LocalModelManager } from '#src/renderer/src/component/settings/local-model-manager'
 import { ProviderCard } from '#src/renderer/src/component/settings/provider-card'
 import { ProviderModelList } from '#src/renderer/src/component/settings/provider-model-list'
 import { ThinkingToggle } from '#src/renderer/src/component/settings/thinking-toggle'
 import { Select } from '#src/renderer/src/component/ui/select'
-import { CONTEXT_TOKENS_DEFAULT, MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT } from '#src/shared/llm/llm-defaults'
+import { CONTEXT_TOKENS_DEFAULT, LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT } from '#src/shared/llm/llm-defaults'
 import { type AppCapabilities, LlmProviderKind, type LlmProviderSettings } from '#src/shared/types'
 
 vi.mock('#src/renderer/src/api', () => ({ api: {} }))
 
 const capabilitiesHolder = vi.hoisted(() => ({ current: null as AppCapabilities | null }))
 
-vi.mock('#src/renderer/src/store/mac-native-model', () => ({
-  useMacNativeModelStore: (selector: (state: unknown) => unknown) => {
+vi.mock('#src/renderer/src/store/local-model', () => ({
+  useLocalModelStore: (selector: (state: unknown) => unknown) => {
     return selector({ capabilities: capabilitiesHolder.current, downloads: [], engineStatus: null, models: null })
   },
 }))
@@ -49,11 +49,11 @@ type ThinkingToggleProps = {
 
 const onChangeMock = vi.fn()
 
-const supported: AppCapabilities = { isMacNativeLlmSupported: true, macNativeLlmUnsupportedReason: null }
+const supported: AppCapabilities = { isLocalLlmSupported: true, localLlmUnsupportedReason: null }
 
 const unsupported: AppCapabilities = {
-  isMacNativeLlmSupported: false,
-  macNativeLlmUnsupportedReason: 'Needs Apple silicon',
+  isLocalLlmSupported: false,
+  localLlmUnsupportedReason: 'Needs Apple silicon',
 }
 
 const provider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
@@ -62,7 +62,7 @@ const provider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSett
     apiKey: '',
     baseUrl: '',
     id: 'p1',
-    kind: LlmProviderKind.MAC_NATIVE,
+    kind: LlmProviderKind.LOCAL,
     name: 'This Mac',
     ...overrides,
   }
@@ -105,7 +105,7 @@ const getIdleInput = (
 ): RenderedElement<{ onChangeSeconds: (seconds: number) => void; valueSeconds: number }> => {
   return renderedTreeUtil.getRequiredElement<{ onChangeSeconds: (seconds: number) => void; valueSeconds: number }>({
     node: view.tree,
-    type: MacNativeIdleUnloadInput,
+    type: LocalIdleUnloadInput,
   })
 }
 
@@ -119,8 +119,8 @@ const getThinkingToggle = (view: RenderedView): RenderedElement<ThinkingTogglePr
   return renderedTreeUtil.getRequiredElement<ThinkingToggleProps>({ node: view.tree, type: ThinkingToggle })
 }
 
-describe('ProviderCard Mac native kind', () => {
-  it('gives a Mac native provider no connection rows, but the context length row, the idle unload row, the engine status line and the model manager', () => {
+describe('ProviderCard Local kind', () => {
+  it('gives a Local provider no connection rows, but the context length row, the idle unload row, the engine status line and the model manager', () => {
     const view = renderCard(provider())
 
     expect(view.html).not.toContain('API URL')
@@ -128,14 +128,14 @@ describe('ProviderCard Mac native kind', () => {
     expect(view.html).toContain('aria-label="Provider context length"')
     expect(view.html).toContain('Unload after idle')
     expect(hasElement(view, ContextTokensInput)).toBe(true)
-    expect(hasElement(view, MacNativeIdleUnloadInput)).toBe(true)
-    expect(hasElement(view, MacNativeEngineStatusLine)).toBe(true)
-    expect(hasElement(view, MacNativeModelManager)).toBe(true)
+    expect(hasElement(view, LocalIdleUnloadInput)).toBe(true)
+    expect(hasElement(view, LocalEngineStatusLine)).toBe(true)
+    expect(hasElement(view, LocalModelManager)).toBe(true)
     expect(hasElement(view, ProviderModelList)).toBe(false)
   })
 
   it('hands the context input the stored tokens, or the default, and reports a change back, idle time kept', () => {
-    const storedProvider = provider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 300 } })
+    const storedProvider = provider({ local: { contextTokens: 4096, idleUnloadSeconds: 300 } })
 
     expect(getContextTokensInput(renderCard(storedProvider)).props.valueTokens).toBe(4096)
     expect(getContextTokensInput(renderCard(provider())).props.valueTokens).toBe(CONTEXT_TOKENS_DEFAULT)
@@ -144,28 +144,28 @@ describe('ProviderCard Mac native kind', () => {
 
     expect(onChangeMock).toHaveBeenLastCalledWith({
       ...storedProvider,
-      macNative: { contextTokens: 8192, idleUnloadSeconds: 300 },
+      local: { contextTokens: 8192, idleUnloadSeconds: 300 },
     })
   })
 
   it('hands the idle input the stored seconds, or the default, and reports a change back, context length kept', () => {
-    const storedProvider = provider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 300 } })
+    const storedProvider = provider({ local: { contextTokens: 4096, idleUnloadSeconds: 300 } })
 
     expect(getIdleInput(renderCard(storedProvider)).props.valueSeconds).toBe(300)
-    expect(getIdleInput(renderCard(provider())).props.valueSeconds).toBe(MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT)
+    expect(getIdleInput(renderCard(provider())).props.valueSeconds).toBe(LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT)
 
     getIdleInput(renderCard(provider())).props.onChangeSeconds(120)
 
     expect(onChangeMock).toHaveBeenLastCalledWith({
       ...provider(),
-      macNative: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 120 },
+      local: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 120 },
     })
 
     getIdleInput(renderCard(storedProvider)).props.onChangeSeconds(120)
 
     expect(onChangeMock).toHaveBeenLastCalledWith({
       ...storedProvider,
-      macNative: { contextTokens: 4096, idleUnloadSeconds: 120 },
+      local: { contextTokens: 4096, idleUnloadSeconds: 120 },
     })
   })
 
@@ -176,7 +176,7 @@ describe('ProviderCard Mac native kind', () => {
     const thinkingToggle = getThinkingToggle(renderCard(thinkingOnProvider))
 
     expect(thinkingToggle.props.isEnabled).toBe(true)
-    expect(thinkingToggle.props.kind).toBe(LlmProviderKind.MAC_NATIVE)
+    expect(thinkingToggle.props.kind).toBe(LlmProviderKind.LOCAL)
 
     thinkingToggle.props.onChangeEnabled(false)
 
@@ -189,7 +189,7 @@ describe('ProviderCard Mac native kind', () => {
       allowedModels: string[]
       onChange: (allowedModels: string[]) => void
       providerName: string
-    }>({ node: renderCard(allowedProvider).tree, type: MacNativeModelManager })
+    }>({ node: renderCard(allowedProvider).tree, type: LocalModelManager })
 
     expect(manager.props).toMatchObject({ allowedModels: ['gemma-4-12b-it-qat-q4_0'], providerName: 'This Mac' })
 
@@ -198,18 +198,18 @@ describe('ProviderCard Mac native kind', () => {
     expect(onChangeMock).toHaveBeenLastCalledWith({ ...allowedProvider, allowedModels: ['gemma-4-e4b_q4_0-it'] })
   })
 
-  it('explains why the Mac cannot run the engine, once the capabilities say so', () => {
+  it('explains why the computer cannot run the engine, once the capabilities say so', () => {
     expect(renderCard(provider(), unsupported).html).toContain('Needs Apple silicon')
     expect(renderCard(provider(), supported).html).not.toContain('Needs Apple silicon')
     expect(renderCard(provider(), null).html).not.toContain('Needs Apple silicon')
   })
 
-  it('keeps Mac native in the type list of a Mac native provider, even while the Mac cannot run it', () => {
-    expect(getKindLabels(renderCard(provider(), unsupported))).toContain('Mac native')
-    expect(getKindLabels(renderCard(provider(), null))).toContain('Mac native')
+  it('keeps Local in the type list of a Local provider, even while the computer cannot run it', () => {
+    expect(getKindLabels(renderCard(provider(), unsupported))).toContain('Local')
+    expect(getKindLabels(renderCard(provider(), null))).toContain('Local')
   })
 
-  it('offers Mac native in the type list of another provider only while the Mac can run it', () => {
+  it('offers Local in the type list of another provider only while the computer can run it', () => {
     const ollama = provider({
       baseUrl: 'http://localhost:11434',
       kind: LlmProviderKind.OLLAMA,
@@ -217,12 +217,12 @@ describe('ProviderCard Mac native kind', () => {
       ollama: { contextTokens: 4096 },
     })
 
-    expect(getKindLabels(renderCard(ollama, null))).not.toContain('Mac native')
-    expect(getKindLabels(renderCard(ollama, unsupported))).not.toContain('Mac native')
-    expect(getKindLabels(renderCard(ollama, supported))).toContain('Mac native')
+    expect(getKindLabels(renderCard(ollama, null))).not.toContain('Local')
+    expect(getKindLabels(renderCard(ollama, unsupported))).not.toContain('Local')
+    expect(getKindLabels(renderCard(ollama, supported))).toContain('Local')
   })
 
-  it('lists the kinds in order, with Mac native between Anthropic and Ollama while it is supported', () => {
+  it('lists the kinds in order, with Local between Anthropic and Ollama while it is supported', () => {
     const ollama = provider({
       baseUrl: 'http://localhost:11434',
       kind: LlmProviderKind.OLLAMA,
@@ -230,7 +230,7 @@ describe('ProviderCard Mac native kind', () => {
       ollama: { contextTokens: 4096 },
     })
 
-    expect(getKindLabels(renderCard(ollama, supported))).toEqual(['Anthropic', 'Mac native', 'Ollama', 'Z.ai'])
+    expect(getKindLabels(renderCard(ollama, supported))).toEqual(['Anthropic', 'Local', 'Ollama', 'Z.ai'])
     expect(getKindLabels(renderCard(ollama, null))).toEqual(['Anthropic', 'Ollama', 'Z.ai'])
   })
 })

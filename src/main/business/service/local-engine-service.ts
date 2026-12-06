@@ -1,35 +1,35 @@
 import { singletonPattern } from '@beecode/msh-util/singleton/pattern'
 import { EventEmitter } from 'node:events'
 
-import { MacNativeEngineStoppedError } from '#src/main/business/service/mac-native-engine-stopped-error'
-import { MacNativeModelDal } from '#src/main/dal/mac-native-model-dal'
+import { LocalEngineStoppedError } from '#src/main/business/service/local-engine-stopped-error'
+import { LocalModelDal } from '#src/main/dal/local-model-dal'
 import { LlamaCppPortUtil } from '#src/main/lib/llama-cpp/llama-cpp-port-util'
 import { LlamaCppServer } from '#src/main/lib/llama-cpp/llama-cpp-server'
 import { LlmHttp } from '#src/main/lib/llm/llm-http'
 import { constant } from '#src/main/util/constants'
 import { logger } from '#src/main/util/logger'
 import { CONTEXT_TOKENS_DEFAULT } from '#src/shared/llm/llm-defaults'
-import type { MacNativeEngineStatus } from '#src/shared/types'
+import type { LocalEngineStatus } from '#src/shared/types'
 
 interface LlamaCppChatCompletionResponse {
   choices: { finish_reason?: string; message: { content: string | null } }[]
 }
 
-type MacNativeEngineSession = {
+type LocalEngineSession = {
   contextTokens: number
   isThinkingEnabled: boolean
   modelId: string
   server: LlamaCppServer
 }
 
-export class MacNativeEngineService {
+export class LocalEngineService {
   readonly events: EventEmitter
 
   protected _activeRequestCount = 0
 
   protected _appliedStopGeneration = 0
 
-  protected readonly _dal = new MacNativeModelDal()
+  protected readonly _dal = new LocalModelDal()
 
   protected _idleUnloadTimer: NodeJS.Timeout | null = null
 
@@ -43,7 +43,7 @@ export class MacNativeEngineService {
 
   protected readonly _portUtil = new LlamaCppPortUtil()
 
-  protected _session: MacNativeEngineSession | null = null
+  protected _session: LocalEngineSession | null = null
 
   protected _stopGeneration = 0
 
@@ -84,7 +84,7 @@ export class MacNativeEngineService {
     }
   }
 
-  getStatus(): MacNativeEngineStatus {
+  getStatus(): LocalEngineStatus {
     return { isActive: this._loadedModelId !== null, modelId: this._loadedModelId }
   }
 
@@ -155,7 +155,7 @@ export class MacNativeEngineService {
     const { modelId } = params
     if (!this._dal.hasModel({ modelId })) {
       throw new Error(
-        `Local model "${modelId}" is not on this Mac. Download it again under Settings → General → Providers.`,
+        `Local model "${modelId}" is not on this computer. Download it again under Settings → General → Providers.`,
       )
     }
   }
@@ -165,7 +165,7 @@ export class MacNativeEngineService {
     isThinkingEnabled: boolean
     modelId: string
     signal: AbortSignal
-  }): Promise<MacNativeEngineSession | null> {
+  }): Promise<LocalEngineSession | null> {
     const { contextTokens, isThinkingEnabled, modelId, signal } = params
     if (signal.aborted) {
       throw this._abortError({ signal })
@@ -248,7 +248,7 @@ export class MacNativeEngineService {
     isLoadCancelled?: () => boolean
     isThinkingEnabled: boolean
     modelId: string
-  }): Promise<MacNativeEngineSession> {
+  }): Promise<LocalEngineSession> {
     const { contextTokens, isLoadCancelled, isThinkingEnabled, modelId } = params
     const session = this._session
     if (session !== null && this._isSessionMatching({ contextTokens, isThinkingEnabled, modelId, session })) {
@@ -292,7 +292,7 @@ export class MacNativeEngineService {
     contextTokens: number
     isThinkingEnabled: boolean
     modelId: string
-    session: MacNativeEngineSession
+    session: LocalEngineSession
   }): boolean {
     const { contextTokens, isThinkingEnabled, modelId, session } = params
 
@@ -329,10 +329,10 @@ export class MacNativeEngineService {
     isLoadCancelled?: () => boolean
     isThinkingEnabled: boolean
     modelId: string
-  }): Promise<MacNativeEngineSession> {
+  }): Promise<LocalEngineSession> {
     const { contextTokens, isLoadCancelled, isThinkingEnabled, modelId } = params
     await this._stopServer()
-    const session: MacNativeEngineSession = { contextTokens, isThinkingEnabled, modelId, server: this._createServer() }
+    const session: LocalEngineSession = { contextTokens, isThinkingEnabled, modelId, server: this._createServer() }
     this._session = session
     try {
       await this._startServer({ contextTokens, isLoadCancelled, isThinkingEnabled, modelId, server: session.server })
@@ -349,7 +349,7 @@ export class MacNativeEngineService {
   }
 
   protected async _postCompletion(params: {
-    session: MacNativeEngineSession
+    session: LocalEngineSession
     signal: AbortSignal
     system: string
     timeoutMs: number
@@ -365,7 +365,7 @@ export class MacNativeEngineService {
             { content: user, role: 'user' },
           ],
           stream: false,
-          temperature: constant().macNativeLlm.requestTemperature,
+          temperature: constant().localLlm.requestTemperature,
         },
         headers: session.server.getAuthHeaders(),
         serviceLabel: this._serviceLabel({ session }),
@@ -410,7 +410,7 @@ export class MacNativeEngineService {
   }
 
   protected async _requestInFlight(params: {
-    session: MacNativeEngineSession
+    session: LocalEngineSession
     signal: AbortSignal
     system: string
     timeoutMs: number
@@ -466,7 +466,7 @@ export class MacNativeEngineService {
     return choice.message.content ?? ''
   }
 
-  protected _serviceLabel(params: { session: MacNativeEngineSession }): string {
+  protected _serviceLabel(params: { session: LocalEngineSession }): string {
     const { session } = params
 
     return `Local model "${session.modelId}" at ${session.server.getBaseUrl()}`
@@ -492,7 +492,7 @@ export class MacNativeEngineService {
     const modelFilePath = this._dal.resolveModelFilePath({ modelId })
     if (modelFilePath === null) {
       throw new Error(
-        `Local model "${modelId}" has no model file (.gguf) on this Mac. Download it again under Settings → General → Providers.`,
+        `Local model "${modelId}" has no model file (.gguf) on this computer. Download it again under Settings → General → Providers.`,
       )
     }
     const port = await this._portUtil.resolveFreePort()
@@ -507,7 +507,7 @@ export class MacNativeEngineService {
     }
   }
 
-  protected async _stopSession(params: { session: MacNativeEngineSession }): Promise<void> {
+  protected async _stopSession(params: { session: LocalEngineSession }): Promise<void> {
     const { session } = params
     if (this._session !== session) {
       return
@@ -516,7 +516,7 @@ export class MacNativeEngineService {
   }
 
   protected async _stopUnusedServerAfterTimeout(params: {
-    session: MacNativeEngineSession
+    session: LocalEngineSession
     signal: AbortSignal
     startedAt: number
     timeoutMs: number
@@ -538,7 +538,7 @@ export class MacNativeEngineService {
     return new Error(String(error))
   }
 
-  protected _unreachableMessage(params: { session: MacNativeEngineSession }): string {
+  protected _unreachableMessage(params: { session: LocalEngineSession }): string {
     const { session } = params
 
     return `Could not reach the local model "${session.modelId}".`
@@ -547,7 +547,7 @@ export class MacNativeEngineService {
   protected _verificationError(params: { error: unknown }): Error {
     const { error } = params
     if (this._isStopPending()) {
-      return new MacNativeEngineStoppedError()
+      return new LocalEngineStoppedError()
     }
 
     return this._toError({ error })
@@ -630,4 +630,4 @@ export class MacNativeEngineService {
   }
 }
 
-export const macNativeEngineServiceSingleton = singletonPattern(() => new MacNativeEngineService())
+export const localEngineServiceSingleton = singletonPattern(() => new LocalEngineService())

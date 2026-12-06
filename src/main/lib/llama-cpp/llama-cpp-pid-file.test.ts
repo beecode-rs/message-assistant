@@ -3,11 +3,13 @@
 // while the module loads, and the contract runner imports its subject through Node's native loader,
 // which cannot resolve the extensionless `#src/*` runtime imports. Covered here against the real
 // file system in a throwaway user data folder, with `ps`, `process.kill` and the clock mocked so
-// that no real process is touched: recording and forgetting the pid, and the start-up cleanup of an
-// engine left behind by an earlier run (nothing to do without a pid file, garbage and dead pids
-// discarded, a process that is not our engine left alone, our engine terminated and waited for,
-// forced to quit when it ignores the request and forgotten once it is gone, an engine that survives
-// even that left alone with its pid file kept, and a broken pid file never blocking the caller).
+// that no real process is touched: recording the pid next to the path of the engine executable and
+// forgetting it, the pid files of earlier versions that hold a bare pid, and the start-up cleanup
+// of an engine left behind by an earlier run (nothing to do without a pid file, garbage and dead
+// pids discarded, a process that is not our engine left alone, our engine terminated and waited
+// for, also under the folder an AppImage mounted the app in on an earlier run, forced to quit when
+// it ignores the request and forgotten once it is gone, an engine that survives even that left
+// alone with its pid file kept, and a broken pid file never blocking the caller).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -68,10 +70,21 @@ const SERVER_FILE_PATH = '/opt/message-assistant/llama-cpp/llama-server'
 
 const STALE_SERVER_EXIT_TIMEOUT_MS = 3000
 
+// an AppImage mounts the app under a new folder on every start, so the engine of an earlier run sits here
+const EARLIER_APPIMAGE_SERVER_FILE_PATH = '/tmp/.mount_MessageA1b2C3/resources/llama-cpp/llama-server'
+
+// a deb package installs the app under a folder whose name contains a space
+const DEB_INSTALL_SERVER_FILE_PATH = '/opt/Message Assistant/resources/llama-cpp/llama-server'
+
 const pidFilePath = (): string => path.join(mocks.userDataPath, 'llama-server.pid')
 
+// what a pid file of an earlier version holds: the pid on its own, which then refers to the engine of this run
 const recordPid = (rawPid: string): void => {
   fs.writeFileSync(pidFilePath(), rawPid)
+}
+
+const recordTrackedServer = (trackedServer: unknown): void => {
+  fs.writeFileSync(pidFilePath(), JSON.stringify(trackedServer), 'utf8')
 }
 
 // what `ps -p <pid> -o command=` answers: the command line of the process, or nothing when it is gone
@@ -130,10 +143,10 @@ describe('LlamaCppPidFile.record', () => {
     fs.rmSync(mocks.userDataPath, { force: true, recursive: true })
   })
 
-  it('writes the process id of the engine to the pid file in the user data folder', () => {
+  it('writes the process id of the engine next to the path of its executable, to the pid file in the user data folder', () => {
     new LlamaCppPidFile().record({ pid: 4242 })
 
-    expect(fs.readFileSync(pidFilePath(), 'utf8')).toBe('4242')
+    expect(fs.readFileSync(pidFilePath(), 'utf8')).toBe(JSON.stringify({ pid: 4242, serverFilePath: SERVER_FILE_PATH }))
     expect(mocks.logger.warn).not.toHaveBeenCalled()
   })
 
@@ -166,6 +179,21 @@ describe('LlamaCppPidFile.forget', () => {
     new LlamaCppPidFile().forget({ pid: 4242 })
 
     expect(fs.existsSync(pidFilePath())).toBe(false)
+  })
+
+  it('removes the pid file of the engine it recorded with the path of its executable', () => {
+    recordTrackedServer({ pid: 4242, serverFilePath: EARLIER_APPIMAGE_SERVER_FILE_PATH })
+
+    new LlamaCppPidFile().forget({ pid: 4242 })
+
+    expect(fs.existsSync(pidFilePath())).toBe(false)
+  })
+
+  it('keeps a pid file it cannot make sense of, such as one cut short by a crash, without failing', () => {
+    fs.writeFileSync(pidFilePath(), '{"pid":4242,"serverFil')
+
+    expect(() => new LlamaCppPidFile().forget({ pid: 4242 })).not.toThrow()
+    expect(fs.readFileSync(pidFilePath(), 'utf8')).toBe('{"pid":4242,"serverFil')
   })
 
   it('keeps a pid file that holds another process id', () => {
@@ -213,18 +241,28 @@ describe('LlamaCppPidFile.terminateStaleServer', () => {
     expect(mocks.logger.warn).not.toHaveBeenCalled()
   })
 
-  it.each(['', 'abc', '0', '-5', '  '])(
-    'discards a pid file that holds "%s" without looking for a process',
-    async (rawPid) => {
-      recordPid(rawPid)
+  it.each([
+    '',
+    'abc',
+    '0',
+    '-5',
+    '  ',
+    '{',
+    '{"pid":4242}',
+    '{"pid":"4242","serverFilePath":"/opt/message-assistant/llama-cpp/llama-server"}',
+    '{"pid":4242.5,"serverFilePath":"/opt/message-assistant/llama-cpp/llama-server"}',
+    '{"pid":0,"serverFilePath":"/opt/message-assistant/llama-cpp/llama-server"}',
+    '{"pid":-5,"serverFilePath":"/opt/message-assistant/llama-cpp/llama-server"}',
+    '{"pid":4242,"serverFilePath":""}',
+  ])('discards a pid file that holds "%s" without looking for a process', async (rawValue) => {
+    fs.writeFileSync(pidFilePath(), rawValue)
 
-      await new LlamaCppPidFile().terminateStaleServer()
+    await new LlamaCppPidFile().terminateStaleServer()
 
-      expect(mocks.execFileSync).not.toHaveBeenCalled()
-      expect(process.kill).not.toHaveBeenCalled()
-      expect(fs.existsSync(pidFilePath())).toBe(false)
-    },
-  )
+    expect(mocks.execFileSync).not.toHaveBeenCalled()
+    expect(process.kill).not.toHaveBeenCalled()
+    expect(fs.existsSync(pidFilePath())).toBe(false)
+  })
 
   it('discards the pid file when the recorded process is gone', async () => {
     recordPid('4242')
@@ -239,14 +277,33 @@ describe('LlamaCppPidFile.terminateStaleServer', () => {
   })
 
   it.each([
-    { command: '/usr/local/bin/llama-server --model /models/alpha.gguf', name: 'an engine installed elsewhere' },
+    {
+      command: '/usr/local/bin/llama-server --model /models/alpha.gguf',
+      name: 'an engine installed elsewhere',
+      trackedServer: { pid: 4242, serverFilePath: SERVER_FILE_PATH },
+    },
     {
       command: `${SERVER_FILE_PATH}-backup --model /models/alpha.gguf`,
       name: 'a program whose name merely starts like the engine',
+      trackedServer: { pid: 4242, serverFilePath: SERVER_FILE_PATH },
     },
-    { command: `tail -f ${SERVER_FILE_PATH}`, name: 'a program that merely mentions the engine' },
-  ])('leaves $name alone and only discards the pid file', async ({ command }) => {
-    recordPid('4242')
+    {
+      command: `tail -f ${SERVER_FILE_PATH}`,
+      name: 'a program that merely mentions the engine',
+      trackedServer: { pid: 4242, serverFilePath: SERVER_FILE_PATH },
+    },
+    {
+      command: `/usr/bin/env tail -f ${SERVER_FILE_PATH}`,
+      name: 'a program that merely ends with the engine as its last argument',
+      trackedServer: { pid: 4242, serverFilePath: SERVER_FILE_PATH },
+    },
+    {
+      command: `${SERVER_FILE_PATH} --model /models/alpha.gguf`,
+      name: 'the engine under the path of this run, while the pid file tracks it under an earlier one',
+      trackedServer: { pid: 4242, serverFilePath: EARLIER_APPIMAGE_SERVER_FILE_PATH },
+    },
+  ])('leaves $name alone and only discards the pid file', async ({ command, trackedServer }) => {
+    recordTrackedServer(trackedServer)
     reportCommand(() => command)
 
     await new LlamaCppPidFile().terminateStaleServer()
@@ -256,17 +313,40 @@ describe('LlamaCppPidFile.terminateStaleServer', () => {
   })
 
   it.each([
-    { command: SERVER_FILE_PATH, name: 'without arguments' },
+    {
+      command: SERVER_FILE_PATH,
+      name: 'without arguments',
+      record: (): void => {
+        recordTrackedServer({ pid: 4242, serverFilePath: SERVER_FILE_PATH })
+      },
+    },
     {
       command: `${SERVER_FILE_PATH} --model /models/alpha.gguf --port 8080`,
       name: 'with arguments',
+      record: (): void => {
+        recordPid('4242\n')
+      },
     },
-  ])('terminates our engine ($name), waits for it to exit and forgets it', async ({ command }) => {
+    {
+      command: `${EARLIER_APPIMAGE_SERVER_FILE_PATH} --model /models/alpha.gguf`,
+      name: 'under the folder an AppImage mounted the app in on an earlier run',
+      record: (): void => {
+        recordTrackedServer({ pid: 4242, serverFilePath: EARLIER_APPIMAGE_SERVER_FILE_PATH })
+      },
+    },
+    {
+      command: `${DEB_INSTALL_SERVER_FILE_PATH} --model /models/alpha.gguf`,
+      name: 'from an install path that contains a space',
+      record: (): void => {
+        recordTrackedServer({ pid: 4242, serverFilePath: DEB_INSTALL_SERVER_FILE_PATH })
+      },
+    },
+  ])('terminates our engine ($name), waits for it to exit and forgets it', async ({ command, record }) => {
     let isRunning = true
     reportCommand(() => {
       return isRunning ? command : null
     })
-    recordPid('4242\n')
+    record()
     const pending = new LlamaCppPidFile().terminateStaleServer()
 
     // SIGTERM goes out at once, and the pid file stays until the engine is really gone

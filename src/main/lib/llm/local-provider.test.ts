@@ -1,4 +1,4 @@
-// Supplements: no mac-native-provider.contract.yaml exists on purpose. MacNativeProvider imports
+// Supplements: no local-provider.contract.yaml exists on purpose. LocalProvider imports
 // `electron` transitively through the model DAL, and the contract runner imports its subject through
 // Node's native loader, which cannot resolve the extensionless `#src/*` runtime imports. Covered
 // here with the engine service singleton mocked and the model DAL running against the real file
@@ -10,10 +10,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { MacNativeProvider } from '#src/main/lib/llm/mac-native-provider'
+import { LocalProvider } from '#src/main/lib/llm/local-provider'
 import { CONTEXT_TOKENS_DEFAULT } from '#src/shared/llm/llm-defaults'
 
-type CompleteParams = Parameters<MacNativeProvider['complete']>[0]
+type CompleteParams = Parameters<LocalProvider['complete']>[0]
 
 const mocks = vi.hoisted(() => {
   return {
@@ -30,8 +30,8 @@ vi.mock('electron', () => ({
   },
 }))
 
-vi.mock('#src/main/business/service/mac-native-engine-service', () => ({
-  macNativeEngineServiceSingleton: () => ({
+vi.mock('#src/main/business/service/local-engine-service', () => ({
+  localEngineServiceSingleton: () => ({
     complete: (params: Omit<CompleteParams, 'model'> & { modelId: string }) => mocks.engineComplete(params),
   }),
 }))
@@ -42,8 +42,8 @@ const installModel = (modelId: string): void => {
   fs.writeFileSync(modelFilePath, 'GG')
 }
 
-const provider = (params: { contextTokens?: number; isThinkingEnabled?: boolean } = {}): MacNativeProvider => {
-  return new MacNativeProvider({
+const provider = (params: { contextTokens?: number; isThinkingEnabled?: boolean } = {}): LocalProvider => {
+  return new LocalProvider({
     contextTokens: params.contextTokens ?? CONTEXT_TOKENS_DEFAULT,
     idleUnloadSeconds: 120,
     isThinkingEnabled: params.isThinkingEnabled ?? false,
@@ -51,7 +51,7 @@ const provider = (params: { contextTokens?: number; isThinkingEnabled?: boolean 
   })
 }
 
-const completeParams = (): Parameters<MacNativeProvider['complete']>[0] => {
+const completeParams = (): Parameters<LocalProvider['complete']>[0] => {
   return {
     model: 'alpha',
     signal: new AbortController().signal,
@@ -61,9 +61,9 @@ const completeParams = (): Parameters<MacNativeProvider['complete']>[0] => {
   }
 }
 
-describe('MacNativeProvider', () => {
+describe('LocalProvider', () => {
   beforeEach(() => {
-    mocks.userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'message-assistant-mac-native-provider-'))
+    mocks.userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'message-assistant-local-provider-'))
     mocks.engineComplete.mockResolvedValue('An answer.')
   })
 
@@ -120,8 +120,8 @@ describe('MacNativeProvider', () => {
   })
 
   it('hands the engine failure back to the caller', async () => {
-    mocks.engineComplete.mockRejectedValue(new Error('Local model "alpha" is not on this Mac.'))
+    mocks.engineComplete.mockRejectedValue(new Error('Local model "alpha" is not on this computer.'))
 
-    await expect(provider().complete(completeParams())).rejects.toThrow('Local model "alpha" is not on this Mac.')
+    await expect(provider().complete(completeParams())).rejects.toThrow('Local model "alpha" is not on this computer.')
   })
 })

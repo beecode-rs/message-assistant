@@ -3,9 +3,9 @@ import { type IpcRendererEvent, ipcRenderer } from 'electron'
 import {
   type AskStatusEvent,
   type GrammarCheckStatusEvent,
-  type MacNativeEngineStatus,
-  type MacNativeModel,
-  type MacNativeModelDownloadProgress,
+  type LocalEngineStatus,
+  type LocalModel,
+  type LocalModelDownloadProgress,
   type Settings,
   type UpdateDownloadProgress,
   type UpdateStatus,
@@ -14,9 +14,9 @@ import {
 export type ChannelPayloads = {
   'ask:status': AskStatusEvent
   'grammar:status': GrammarCheckStatusEvent
-  'macNative:downloadChanged': MacNativeModelDownloadProgress
-  'macNative:engineStatusChanged': MacNativeEngineStatus
-  'macNative:modelsChanged': MacNativeModel[]
+  'local:downloadChanged': LocalModelDownloadProgress
+  'local:engineStatusChanged': LocalEngineStatus
+  'local:modelsChanged': LocalModel[]
   'settings:changed': Settings
   'update:changed': UpdateStatus
   'update:downloadChanged': UpdateDownloadProgress

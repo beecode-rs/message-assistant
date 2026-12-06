@@ -4,24 +4,24 @@ import { z } from 'zod'
 import { askServiceSingleton } from '#src/main/business/service/ask-service'
 import { grammarServiceSingleton } from '#src/main/business/service/grammar-service'
 import { LlmProviderService } from '#src/main/business/service/llm-provider-service'
-import { macNativeEngineServiceSingleton } from '#src/main/business/service/mac-native-engine-service'
-import { macNativeModelServiceSingleton } from '#src/main/business/service/mac-native-model-service'
+import { localEngineServiceSingleton } from '#src/main/business/service/local-engine-service'
+import { localModelServiceSingleton } from '#src/main/business/service/local-model-service'
 import { permissionServiceSingleton } from '#src/main/business/service/permission-service'
 import { updateServiceSingleton } from '#src/main/business/service/update-service'
 import { settingsDalSingleton } from '#src/main/dal/settings-dal'
 import { shortcutsSingleton } from '#src/main/lib/shortcuts'
 import { traySingleton } from '#src/main/lib/tray'
 import { constant } from '#src/main/util/constants'
-import { MacNativePlatformUtil } from '#src/main/util/mac-native-platform-util'
+import { LocalPlatformUtil } from '#src/main/util/local-platform-util'
 import { ValidationUtil } from '#src/main/util/validation-util'
 import {
   type AppCapabilities,
   type AskStatusEvent,
   AskTone,
   type GrammarCheckStatusEvent,
-  type MacNativeEngineStatus,
-  type MacNativeModel,
-  type MacNativeModelDownloadProgress,
+  type LocalEngineStatus,
+  type LocalModel,
+  type LocalModelDownloadProgress,
   MacPermission,
   type Settings,
   type UpdateDownloadProgress,
@@ -52,21 +52,21 @@ const listModelsPayloadSchema = z.object({
   providerId: z.string().min(1),
 })
 
-const macNativeCancelDownloadPayloadSchema = z.object({
+const localCancelDownloadPayloadSchema = z.object({
   modelId: z.string().min(1),
 })
 
-const macNativeDownloadPayloadSchema = z.object({
+const localDownloadPayloadSchema = z.object({
   modelId: z.string().min(1),
   repoId: z.string().min(1),
   weightPath: z.string().min(1),
 })
 
-const macNativeInspectRepoPayloadSchema = z.object({
+const localInspectRepoPayloadSchema = z.object({
   input: z.string(),
 })
 
-const macNativeRemovePayloadSchema = z.object({
+const localRemovePayloadSchema = z.object({
   modelId: z.string().min(1),
 })
 
@@ -87,12 +87,12 @@ const handledChannels = [
   'grammar:getLastResult',
   'grammar:setIssueIgnored',
   'llm:listModels',
-  'macNative:getEngineStatus',
-  'macNative:listModels',
-  'macNative:inspectRepo',
-  'macNative:download',
-  'macNative:cancelDownload',
-  'macNative:remove',
+  'local:getEngineStatus',
+  'local:listModels',
+  'local:inspectRepo',
+  'local:download',
+  'local:cancelDownload',
+  'local:remove',
   'shortcuts:reregister',
   'app:getCapabilities',
   'app:showSettings',
@@ -208,30 +208,30 @@ export const ipcController = {
         new ValidationUtil().parse({ schema: listModelsPayloadSchema, value: payload }),
       )
     })
-    ipcMain.handle('macNative:getEngineStatus', () => {
-      return macNativeEngineServiceSingleton().getStatus()
+    ipcMain.handle('local:getEngineStatus', () => {
+      return localEngineServiceSingleton().getStatus()
     })
-    ipcMain.handle('macNative:listModels', () => {
-      return macNativeModelServiceSingleton().pruneAndListModels()
+    ipcMain.handle('local:listModels', () => {
+      return localModelServiceSingleton().pruneAndListModels()
     })
-    ipcMain.handle('macNative:inspectRepo', (_e, payload: unknown) => {
-      return macNativeModelServiceSingleton().inspectRepo(
-        new ValidationUtil().parse({ schema: macNativeInspectRepoPayloadSchema, value: payload }),
+    ipcMain.handle('local:inspectRepo', (_e, payload: unknown) => {
+      return localModelServiceSingleton().inspectRepo(
+        new ValidationUtil().parse({ schema: localInspectRepoPayloadSchema, value: payload }),
       )
     })
-    ipcMain.handle('macNative:download', (_e, payload: unknown) => {
-      return macNativeModelServiceSingleton().download(
-        new ValidationUtil().parse({ schema: macNativeDownloadPayloadSchema, value: payload }),
+    ipcMain.handle('local:download', (_e, payload: unknown) => {
+      return localModelServiceSingleton().download(
+        new ValidationUtil().parse({ schema: localDownloadPayloadSchema, value: payload }),
       )
     })
-    ipcMain.handle('macNative:cancelDownload', (_e, payload: unknown) => {
-      return macNativeModelServiceSingleton().cancelDownload(
-        new ValidationUtil().parse({ schema: macNativeCancelDownloadPayloadSchema, value: payload }),
+    ipcMain.handle('local:cancelDownload', (_e, payload: unknown) => {
+      return localModelServiceSingleton().cancelDownload(
+        new ValidationUtil().parse({ schema: localCancelDownloadPayloadSchema, value: payload }),
       )
     })
-    ipcMain.handle('macNative:remove', (_e, payload: unknown) => {
-      return macNativeModelServiceSingleton().removeModel(
-        new ValidationUtil().parse({ schema: macNativeRemovePayloadSchema, value: payload }),
+    ipcMain.handle('local:remove', (_e, payload: unknown) => {
+      return localModelServiceSingleton().removeModel(
+        new ValidationUtil().parse({ schema: localRemovePayloadSchema, value: payload }),
       )
     })
 
@@ -241,11 +241,11 @@ export const ipcController = {
       return true
     })
     ipcMain.handle('app:getCapabilities', (): AppCapabilities => {
-      const platformUtil = new MacNativePlatformUtil()
+      const platformUtil = new LocalPlatformUtil()
 
       return {
-        isMacNativeLlmSupported: platformUtil.isSupported(),
-        macNativeLlmUnsupportedReason: platformUtil.unsupportedReason(),
+        isLocalLlmSupported: platformUtil.isSupported(),
+        localLlmUnsupportedReason: platformUtil.unsupportedReason(),
       }
     })
     ipcMain.handle('app:showSettings', () => {
@@ -281,20 +281,20 @@ export const ipcController = {
     }
     askServiceSingleton().events.on('status', onAskStatus)
 
-    const onMacNativeEngineStatus = (status: MacNativeEngineStatus): void => {
-      sendToEachWindow('macNative:engineStatusChanged', status)
+    const onLocalEngineStatus = (status: LocalEngineStatus): void => {
+      sendToEachWindow('local:engineStatusChanged', status)
     }
-    macNativeEngineServiceSingleton().events.on('status', onMacNativeEngineStatus)
+    localEngineServiceSingleton().events.on('status', onLocalEngineStatus)
 
-    const onMacNativeModelsChange = (models: MacNativeModel[]): void => {
-      sendToEachWindow('macNative:modelsChanged', models)
+    const onLocalModelsChange = (models: LocalModel[]): void => {
+      sendToEachWindow('local:modelsChanged', models)
     }
-    macNativeModelServiceSingleton().events.on('modelsChange', onMacNativeModelsChange)
+    localModelServiceSingleton().events.on('modelsChange', onLocalModelsChange)
 
-    const onMacNativeDownloadChange = (progress: MacNativeModelDownloadProgress): void => {
-      sendToEachWindow('macNative:downloadChanged', progress)
+    const onLocalDownloadChange = (progress: LocalModelDownloadProgress): void => {
+      sendToEachWindow('local:downloadChanged', progress)
     }
-    macNativeModelServiceSingleton().events.on('downloadChange', onMacNativeDownloadChange)
+    localModelServiceSingleton().events.on('downloadChange', onLocalDownloadChange)
 
     const unsubscribeSettingsChanged = settingsDalSingleton().onChange(() => {
       shortcutsSingleton().registerAll()
@@ -320,13 +320,13 @@ export const ipcController = {
         grammarServiceSingleton().events.off('status', onGrammarStatus)
       },
       () => {
-        macNativeEngineServiceSingleton().events.off('status', onMacNativeEngineStatus)
+        localEngineServiceSingleton().events.off('status', onLocalEngineStatus)
       },
       () => {
-        macNativeModelServiceSingleton().events.off('modelsChange', onMacNativeModelsChange)
+        localModelServiceSingleton().events.off('modelsChange', onLocalModelsChange)
       },
       () => {
-        macNativeModelServiceSingleton().events.off('downloadChange', onMacNativeDownloadChange)
+        localModelServiceSingleton().events.off('downloadChange', onLocalDownloadChange)
       },
       unsubscribeSettingsChanged,
       unsubscribeUpdateChanged,

@@ -22,7 +22,7 @@ export interface Settings {
 
 export enum LlmProviderKind {
   ANTHROPIC = 'ANTHROPIC',
-  MAC_NATIVE = 'MAC_NATIVE',
+  LOCAL = 'LOCAL',
   OLLAMA = 'OLLAMA',
   Z_AI = 'Z_AI',
 }
@@ -40,7 +40,7 @@ export interface LlmProviderSettings {
   id: string
   isThinkingEnabled?: boolean
   kind: LlmProviderKind
-  macNative?: { contextTokens: number; idleUnloadSeconds: number }
+  local?: { contextTokens: number; idleUnloadSeconds: number }
   name: string
   ollama?: { contextTokens: number }
 }
@@ -66,9 +66,9 @@ export interface LlmAllowedModel {
   provider: LlmProviderSettings
 }
 
-export type MacNativeModelDownloadState = 'cancelled' | 'downloading' | 'done' | 'error' | 'queued' | 'verifying'
+export type LocalModelDownloadState = 'cancelled' | 'downloading' | 'done' | 'error' | 'queued' | 'verifying'
 
-export interface MacNativeCatalogModel {
+export interface LocalCatalogModel {
   description: string
   id: string
   repoId: string
@@ -77,41 +77,41 @@ export interface MacNativeCatalogModel {
   weightPath: string
 }
 
-export interface MacNativeModel {
+export interface LocalModel {
   id: string
   repoId: string
   sizeBytes: number
   title: string
 }
 
-export interface MacNativeModelDownloadOption {
+export interface LocalModelDownloadOption {
   modelId: string
   sizeBytes: number
   title: string
   weightPath: string
 }
 
-export interface MacNativeModelRepo {
-  options: MacNativeModelDownloadOption[]
+export interface LocalModelRepo {
+  options: LocalModelDownloadOption[]
   repoId: string
 }
 
-export interface MacNativeModelDownloadProgress {
+export interface LocalModelDownloadProgress {
   errorMessage: string | null
   modelId: string
   receivedBytes: number
-  state: MacNativeModelDownloadState
+  state: LocalModelDownloadState
   totalBytes: number
 }
 
-export interface MacNativeEngineStatus {
+export interface LocalEngineStatus {
   isActive: boolean
   modelId: string | null
 }
 
 export interface AppCapabilities {
-  isMacNativeLlmSupported: boolean
-  macNativeLlmUnsupportedReason: string | null
+  isLocalLlmSupported: boolean
+  localLlmUnsupportedReason: string | null
 }
 
 export enum MacPermission {
@@ -289,15 +289,15 @@ export interface TtsApi {
   listModels(params: { providerId: string }): Promise<LlmModel[]>
 
   getAppCapabilities(): Promise<AppCapabilities>
-  getMacNativeEngineStatus(): Promise<MacNativeEngineStatus>
-  listMacNativeModels(): Promise<MacNativeModel[]>
-  inspectMacNativeModelRepo(params: { input: string }): Promise<MacNativeModelRepo>
-  downloadMacNativeModel(params: { modelId: string; repoId: string; weightPath: string }): Promise<boolean>
-  cancelMacNativeModelDownload(params: { modelId: string }): Promise<boolean>
-  removeMacNativeModel(params: { modelId: string }): Promise<boolean>
-  onMacNativeModelsChanged(cb: (models: MacNativeModel[]) => void): () => void
-  onMacNativeModelDownloadChanged(cb: (progress: MacNativeModelDownloadProgress) => void): () => void
-  onMacNativeEngineStatusChanged(cb: (status: MacNativeEngineStatus) => void): () => void
+  getLocalEngineStatus(): Promise<LocalEngineStatus>
+  listLocalModels(): Promise<LocalModel[]>
+  inspectLocalModelRepo(params: { input: string }): Promise<LocalModelRepo>
+  downloadLocalModel(params: { modelId: string; repoId: string; weightPath: string }): Promise<boolean>
+  cancelLocalModelDownload(params: { modelId: string }): Promise<boolean>
+  removeLocalModel(params: { modelId: string }): Promise<boolean>
+  onLocalModelsChanged(cb: (models: LocalModel[]) => void): () => void
+  onLocalModelDownloadChanged(cb: (progress: LocalModelDownloadProgress) => void): () => void
+  onLocalEngineStatusChanged(cb: (status: LocalEngineStatus) => void): () => void
 
   reregisterShortcuts(): Promise<boolean>
   showSettings(): Promise<void>

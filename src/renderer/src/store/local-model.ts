@@ -3,36 +3,36 @@ import { create } from 'zustand'
 import { api } from '#src/renderer/src/api'
 import {
   type AppCapabilities,
-  type MacNativeCatalogModel,
-  type MacNativeEngineStatus,
-  type MacNativeModel,
-  type MacNativeModelDownloadOption,
-  type MacNativeModelDownloadProgress,
-  type MacNativeModelRepo,
+  type LocalCatalogModel,
+  type LocalEngineStatus,
+  type LocalModel,
+  type LocalModelDownloadOption,
+  type LocalModelDownloadProgress,
+  type LocalModelRepo,
 } from '#src/shared/types'
 
-interface MacNativeModelStore {
+interface LocalModelStore {
   capabilities: AppCapabilities | null
-  downloads: MacNativeModelDownloadProgress[]
-  engineStatus: MacNativeEngineStatus | null
-  models: MacNativeModel[] | null
+  downloads: LocalModelDownloadProgress[]
+  engineStatus: LocalEngineStatus | null
+  models: LocalModel[] | null
   cancelDownload: (params: { modelId: string }) => Promise<void>
-  downloadCatalogModel: (params: { model: MacNativeCatalogModel }) => Promise<void>
-  downloadRepoModel: (params: { option: MacNativeModelDownloadOption; repoId: string }) => Promise<void>
-  inspectRepo: (params: { input: string }) => Promise<MacNativeModelRepo>
+  downloadCatalogModel: (params: { model: LocalCatalogModel }) => Promise<void>
+  downloadRepoModel: (params: { option: LocalModelDownloadOption; repoId: string }) => Promise<void>
+  inspectRepo: (params: { input: string }) => Promise<LocalModelRepo>
   load: () => Promise<void>
   removeModel: (params: { modelId: string }) => Promise<void>
-  replaceDownloadProgress: (progress: MacNativeModelDownloadProgress) => void
-  replaceEngineStatus: (status: MacNativeEngineStatus) => void
-  replaceModels: (models: MacNativeModel[]) => void
+  replaceDownloadProgress: (progress: LocalModelDownloadProgress) => void
+  replaceEngineStatus: (status: LocalEngineStatus) => void
+  replaceModels: (models: LocalModel[]) => void
 }
 
 const unsubscribeFunctions: (() => void)[] = []
 
 const mergeDownloadProgress = (params: {
-  downloads: MacNativeModelDownloadProgress[]
-  progress: MacNativeModelDownloadProgress
-}): MacNativeModelDownloadProgress[] => {
+  downloads: LocalModelDownloadProgress[]
+  progress: LocalModelDownloadProgress
+}): LocalModelDownloadProgress[] => {
   const { downloads, progress } = params
   const otherDownloads = downloads.filter((download) => {
     return download.modelId !== progress.modelId
@@ -45,7 +45,7 @@ const mergeDownloadProgress = (params: {
 }
 
 const startDownload = async (params: { modelId: string; repoId: string; weightPath: string }): Promise<void> => {
-  const isStarted = await api.downloadMacNativeModel(params)
+  const isStarted = await api.downloadLocalModel(params)
   if (!isStarted) {
     throw new Error('The download could not be started.')
   }
@@ -60,7 +60,7 @@ const toSettledValue = <Value>(params: { fallback: Value; result: PromiseSettled
   return result.value
 }
 
-const withoutModel = (params: { modelId: string; models: MacNativeModel[] | null }): MacNativeModel[] | null => {
+const withoutModel = (params: { modelId: string; models: LocalModel[] | null }): LocalModel[] | null => {
   const { modelId, models } = params
   if (models === null) {
     return null
@@ -71,9 +71,9 @@ const withoutModel = (params: { modelId: string; models: MacNativeModel[] | null
   })
 }
 
-export const useMacNativeModelStore = create<MacNativeModelStore>((set, get) => ({
+export const useLocalModelStore = create<LocalModelStore>((set, get) => ({
   cancelDownload: async (params) => {
-    await api.cancelMacNativeModelDownload({ modelId: params.modelId })
+    await api.cancelLocalModelDownload({ modelId: params.modelId })
   },
   capabilities: null,
   downloadCatalogModel: async (params) => {
@@ -89,20 +89,20 @@ export const useMacNativeModelStore = create<MacNativeModelStore>((set, get) => 
   downloads: [],
   engineStatus: null,
   inspectRepo: (params) => {
-    return api.inspectMacNativeModelRepo({ input: params.input })
+    return api.inspectLocalModelRepo({ input: params.input })
   },
   load: async () => {
     if (unsubscribeFunctions.length === 0) {
       unsubscribeFunctions.push(
-        api.onMacNativeModelsChanged(get().replaceModels),
-        api.onMacNativeModelDownloadChanged(get().replaceDownloadProgress),
-        api.onMacNativeEngineStatusChanged(get().replaceEngineStatus),
+        api.onLocalModelsChanged(get().replaceModels),
+        api.onLocalModelDownloadChanged(get().replaceDownloadProgress),
+        api.onLocalEngineStatusChanged(get().replaceEngineStatus),
       )
     }
     const [capabilitiesResult, engineStatusResult, modelsResult] = await Promise.allSettled([
       api.getAppCapabilities(),
-      api.getMacNativeEngineStatus(),
-      api.listMacNativeModels(),
+      api.getLocalEngineStatus(),
+      api.listLocalModels(),
     ])
     set((state) => {
       return {
@@ -114,7 +114,7 @@ export const useMacNativeModelStore = create<MacNativeModelStore>((set, get) => 
   },
   models: null,
   removeModel: async (params) => {
-    const isRemoved = await api.removeMacNativeModel({ modelId: params.modelId })
+    const isRemoved = await api.removeLocalModel({ modelId: params.modelId })
     if (!isRemoved) {
       throw new Error('The model could not be removed.')
     }

@@ -104,7 +104,7 @@ export class HuggingFaceHub {
       headers: this._requestHeaders({ isJsonAccepted: true }),
       notFoundMessage: `No public Hugging Face repository named "${repoId}".`,
       repoId,
-      signal: AbortSignal.timeout(constant().macNativeLlm.huggingFaceRequestTimeoutMs),
+      signal: AbortSignal.timeout(constant().localLlm.huggingFaceRequestTimeoutMs),
       url,
     })
     const parsed = schema.safeParse(await this._readJson({ repoId, response }))
@@ -148,13 +148,13 @@ export class HuggingFaceHub {
   protected _repoInfoUrl(params: { repoId: string }): string {
     const { repoId } = params
 
-    return `${constant().macNativeLlm.huggingFaceApiBaseUrl}/${repoId}`
+    return `${constant().localLlm.huggingFaceApiBaseUrl}/${repoId}`
   }
 
   protected _repoTreeUrl(params: { repoId: string; revision: string }): string {
     const { repoId, revision } = params
 
-    return `${constant().macNativeLlm.huggingFaceApiBaseUrl}/${repoId}/tree/${revision}`
+    return `${constant().localLlm.huggingFaceApiBaseUrl}/${repoId}/tree/${revision}`
   }
 
   protected _requestHeaders(params: { isJsonAccepted?: boolean; rangeStartByte?: number } = {}): Headers {
@@ -174,11 +174,11 @@ export class HuggingFaceHub {
   protected _resolveFileUrl(params: { filePath: string; repoId: string; revision: string }): string {
     const { filePath, repoId, revision } = params
 
-    return `${constant().macNativeLlm.huggingFaceResolveBaseUrl}/${repoId}/resolve/${revision}/${encodeURIComponent(filePath)}`
+    return `${constant().localLlm.huggingFaceResolveBaseUrl}/${repoId}/resolve/${revision}/${encodeURIComponent(filePath)}`
   }
 
   protected _timeoutMessage(): string {
-    const timeoutSeconds = Math.round(constant().macNativeLlm.huggingFaceRequestTimeoutMs / 1000)
+    const timeoutSeconds = Math.round(constant().localLlm.huggingFaceRequestTimeoutMs / 1000)
 
     return `Hugging Face did not respond within ${String(timeoutSeconds)} seconds. Check your internet connection and try again.`
   }

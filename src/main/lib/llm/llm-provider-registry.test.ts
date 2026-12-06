@@ -1,17 +1,16 @@
 // Supplements: no llm-provider-registry.contract.yaml exists on purpose. LlmProviderRegistry reads
 // `electron` transitively through the adapters it builds, and the contract runner imports its
 // subject through Node's native loader, which cannot resolve the extensionless `#src/*` runtime
-// imports. Covered here with the platform check and the engine service singleton mocked: the Mac
-// native case refuses to build a provider on an unsupported platform and names the reason, builds
-// one on a supported Mac and hands it the context length and the idle unload time, hands the
-// thinking switch to every
-// adapter that has one (read back from the request each adapter posts, against a stubbed global
-// fetch), and the other provider kinds still get their adapters.
+// imports. Covered here with the platform check and the engine service singleton mocked: the Local
+// case refuses to build a provider on an unsupported platform and names the reason, builds one on a
+// supported computer and hands it the context length and the idle unload time, hands the thinking
+// switch to every adapter that has one (read back from the request each adapter posts, against a
+// stubbed global fetch), and the other provider kinds still get their adapters.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AnthropicProvider } from '#src/main/lib/llm/anthropic-provider'
 import { LlmProviderRegistry } from '#src/main/lib/llm/llm-provider-registry'
-import { MacNativeProvider } from '#src/main/lib/llm/mac-native-provider'
+import { LocalProvider } from '#src/main/lib/llm/local-provider'
 import { OllamaProvider } from '#src/main/lib/llm/ollama-provider'
 import { ZaiProvider } from '#src/main/lib/llm/zai-provider'
 import { LlmProviderKind } from '#src/shared/types'
@@ -31,14 +30,14 @@ vi.mock('electron', () => ({
   },
 }))
 
-vi.mock('#src/main/business/service/mac-native-engine-service', () => ({
-  macNativeEngineServiceSingleton: () => ({
+vi.mock('#src/main/business/service/local-engine-service', () => ({
+  localEngineServiceSingleton: () => ({
     complete: (params: Record<string, unknown>) => mocks.engineComplete(params),
   }),
 }))
 
-vi.mock('#src/main/util/mac-native-platform-util', () => ({
-  MacNativePlatformUtil: class {
+vi.mock('#src/main/util/local-platform-util', () => ({
+  LocalPlatformUtil: class {
     isSupported(): boolean {
       return mocks.unsupportedReason === null
     }
@@ -109,21 +108,22 @@ describe('LlmProviderRegistry.create', () => {
   })
 
   it.each([
-    { name: 'Linux', reason: 'Mac native models run only on macOS.' },
-    { name: 'an Intel Mac', reason: 'Mac native models run only on Macs with Apple Silicon.' },
-  ])('refuses to build a Mac native provider on $name, naming the reason', ({ reason }) => {
+    { name: 'Windows', reason: 'Local models run only on macOS and Linux.' },
+    { name: 'an Intel Mac', reason: 'Local models run only on Macs with Apple Silicon.' },
+    { name: 'Linux on ARM', reason: 'Local models run only on Linux computers with an x64 processor.' },
+  ])('refuses to build a Local provider on $name, naming the reason', ({ reason }) => {
     mocks.unsupportedReason = reason
 
-    expect(() => create(LlmProviderKind.MAC_NATIVE)).toThrow(reason)
+    expect(() => create(LlmProviderKind.LOCAL)).toThrow(reason)
     expect(mocks.engineComplete).not.toHaveBeenCalled()
   })
 
-  it('builds a Mac native provider on a supported Mac and hands it the context length and the idle unload time', async () => {
-    const provider = create(LlmProviderKind.MAC_NATIVE, {
+  it('builds a Local provider on a supported Mac and hands it the context length and the idle unload time', async () => {
+    const provider = create(LlmProviderKind.LOCAL, {
       contextTokens: 4096,
       idleUnloadSeconds: 120,
-    }) as MacNativeProvider
-    expect(provider).toBeInstanceOf(MacNativeProvider)
+    }) as LocalProvider
+    expect(provider).toBeInstanceOf(LocalProvider)
 
     mocks.engineComplete.mockResolvedValue('An answer.')
     const controller = new AbortController()
@@ -148,8 +148,8 @@ describe('LlmProviderRegistry.create', () => {
     })
   })
 
-  it('hands the thinking switch to the Mac native provider', async () => {
-    const provider = create(LlmProviderKind.MAC_NATIVE, { isThinkingEnabled: true }) as MacNativeProvider
+  it('hands the thinking switch to the Local provider', async () => {
+    const provider = create(LlmProviderKind.LOCAL, { isThinkingEnabled: true }) as LocalProvider
 
     mocks.engineComplete.mockResolvedValue('An answer.')
     await provider.complete({

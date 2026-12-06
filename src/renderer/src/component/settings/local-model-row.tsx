@@ -1,17 +1,17 @@
 import { Trash2 } from 'lucide-react'
 
 import { formatSingleton } from '#src/renderer/src/lib/format'
-import type { MacNativeModel } from '#src/shared/types'
+import type { LocalModel } from '#src/shared/types'
 
 const ROW_CLASS_NAME = 'flex items-center gap-2.5 text-sm selectable rounded-lg px-2 py-1.5 hover:bg-mid-gray/10'
 
 const REMOVE_BUTTON_CLASS_NAME =
-  'p-1.5 rounded-md text-text/60 hover:text-text hover:bg-mid-gray/20 transition-colors hover:text-red-500'
+  'p-1.5 rounded-md text-red-500 hover:text-red-600 hover:bg-red-500/10 transition-colors'
 
-export function MacNativeModelRow(props: {
+export function LocalModelRow(props: {
   detail: string | null
   isChecked: boolean
-  model: MacNativeModel
+  model: LocalModel
   onRemove: () => void
   onToggle: () => void
 }): React.JSX.Element {

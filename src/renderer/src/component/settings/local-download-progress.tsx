@@ -1,14 +1,14 @@
 import { CancelButton } from '#src/renderer/src/component/ui/cancel-button'
 import { formatSingleton } from '#src/renderer/src/lib/format'
-import type { MacNativeModelDownloadProgress } from '#src/shared/types'
+import type { LocalModelDownloadProgress } from '#src/shared/types'
 
 const TRACK_CLASS_NAME = 'h-1.5 flex-1 overflow-hidden rounded-full bg-mid-gray/20'
 
 const FILL_CLASS_NAME = 'h-full rounded-full bg-logo-primary'
 
-export function MacNativeDownloadProgress(props: {
+export function LocalDownloadProgress(props: {
   onCancel: () => void
-  progress: MacNativeModelDownloadProgress
+  progress: LocalModelDownloadProgress
 }): React.JSX.Element {
   const { onCancel, progress } = props
 

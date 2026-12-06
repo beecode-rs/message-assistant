@@ -13,8 +13,8 @@ const api: TtsApi = {
   cancelGrammar: () => {
     return ipcRenderer.invoke('grammar:cancel')
   },
-  cancelMacNativeModelDownload: (params) => {
-    return ipcRenderer.invoke('macNative:cancelDownload', params)
+  cancelLocalModelDownload: (params) => {
+    return ipcRenderer.invoke('local:cancelDownload', params)
   },
   checkForUpdate: () => {
     return ipcRenderer.invoke('update:check')
@@ -23,8 +23,8 @@ const api: TtsApi = {
     return ipcRenderer.invoke('permissions:checkMac')
   },
 
-  downloadMacNativeModel: (params) => {
-    return ipcRenderer.invoke('macNative:download', params)
+  downloadLocalModel: (params) => {
+    return ipcRenderer.invoke('local:download', params)
   },
 
   downloadUpdate: () => {
@@ -45,8 +45,8 @@ const api: TtsApi = {
   getGrammarStatus: () => {
     return ipcRenderer.invoke('grammar:getStatus')
   },
-  getMacNativeEngineStatus: () => {
-    return ipcRenderer.invoke('macNative:getEngineStatus')
+  getLocalEngineStatus: () => {
+    return ipcRenderer.invoke('local:getEngineStatus')
   },
   getSettings: () => {
     return ipcRenderer.invoke('settings:get')
@@ -58,12 +58,12 @@ const api: TtsApi = {
     return ipcRenderer.invoke('grammar:check')
   },
 
-  inspectMacNativeModelRepo: (params) => {
-    return ipcRenderer.invoke('macNative:inspectRepo', params)
+  inspectLocalModelRepo: (params) => {
+    return ipcRenderer.invoke('local:inspectRepo', params)
   },
 
-  listMacNativeModels: () => {
-    return ipcRenderer.invoke('macNative:listModels')
+  listLocalModels: () => {
+    return ipcRenderer.invoke('local:listModels')
   },
 
   listModels: (params) => {
@@ -76,11 +76,11 @@ const api: TtsApi = {
 
   onGrammarStatus: channelSubscriber.createForChannel({ channel: 'grammar:status' }),
 
-  onMacNativeEngineStatusChanged: channelSubscriber.createForChannel({ channel: 'macNative:engineStatusChanged' }),
+  onLocalEngineStatusChanged: channelSubscriber.createForChannel({ channel: 'local:engineStatusChanged' }),
 
-  onMacNativeModelDownloadChanged: channelSubscriber.createForChannel({ channel: 'macNative:downloadChanged' }),
+  onLocalModelDownloadChanged: channelSubscriber.createForChannel({ channel: 'local:downloadChanged' }),
 
-  onMacNativeModelsChanged: channelSubscriber.createForChannel({ channel: 'macNative:modelsChanged' }),
+  onLocalModelsChanged: channelSubscriber.createForChannel({ channel: 'local:modelsChanged' }),
 
   onSettingsChanged: channelSubscriber.createForChannel({ channel: 'settings:changed' }),
 
@@ -95,8 +95,8 @@ const api: TtsApi = {
   regenerateAsk: (params) => {
     return ipcRenderer.invoke('ask:regenerate', params)
   },
-  removeMacNativeModel: (params) => {
-    return ipcRenderer.invoke('macNative:remove', params)
+  removeLocalModel: (params) => {
+    return ipcRenderer.invoke('local:remove', params)
   },
   reregisterShortcuts: () => {
     return ipcRenderer.invoke('shortcuts:reregister')

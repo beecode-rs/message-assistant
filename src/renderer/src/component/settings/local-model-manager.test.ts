@@ -1,4 +1,4 @@
-// Supplements: no mac-native-model-manager.contract.yaml exists on purpose: MacNativeModelManager is
+// Supplements: no local-model-manager.contract.yaml exists on purpose: LocalModelManager is
 // a React component, which contract yaml cannot render. Covered here through server rendering, the
 // way provider-card.test.ts does it, with the store module mocked because a zustand store hands a
 // server render its initial state only. The repository has no DOM test environment, so clicks
@@ -20,26 +20,26 @@ import {
   type RenderedNode,
   renderedTreeUtil,
 } from '#src/renderer/src/component/settings/__tests__/rendered-tree-util'
-import { MacNativeDownloadProgress } from '#src/renderer/src/component/settings/mac-native-download-progress'
-import { MacNativeModelManager } from '#src/renderer/src/component/settings/mac-native-model-manager'
-import { MacNativeModelRow } from '#src/renderer/src/component/settings/mac-native-model-row'
-import { MacNativeModelSourceForm } from '#src/renderer/src/component/settings/mac-native-model-source-form'
+import { LocalDownloadProgress } from '#src/renderer/src/component/settings/local-download-progress'
+import { LocalModelManager } from '#src/renderer/src/component/settings/local-model-manager'
+import { LocalModelRow } from '#src/renderer/src/component/settings/local-model-row'
+import { LocalModelSourceForm } from '#src/renderer/src/component/settings/local-model-source-form'
 import { ConfirmDialog } from '#src/renderer/src/component/ui/confirm-dialog'
-import { MAC_NATIVE_MODEL_CATALOG } from '#src/shared/llm/mac-native-model-catalog'
+import { LOCAL_MODEL_CATALOG } from '#src/shared/llm/local-model-catalog'
 import type {
-  MacNativeCatalogModel,
-  MacNativeModel,
-  MacNativeModelDownloadOption,
-  MacNativeModelDownloadProgress,
+  LocalCatalogModel,
+  LocalModel,
+  LocalModelDownloadOption,
+  LocalModelDownloadProgress,
 } from '#src/shared/types'
 
 const storeMock = vi.hoisted(() => ({
   cancelDownload: vi.fn(),
   downloadCatalogModel: vi.fn(),
   downloadRepoModel: vi.fn(),
-  downloads: [] as MacNativeModelDownloadProgress[],
+  downloads: [] as LocalModelDownloadProgress[],
   inspectRepo: vi.fn(),
-  models: null as MacNativeModel[] | null,
+  models: null as LocalModel[] | null,
   removeModel: vi.fn(),
 }))
 
@@ -49,8 +49,8 @@ vi.mock('react', async (importOriginal) => {
   return reactSsrHarnessSingleton().toTrackedReact({ importOriginal })
 })
 
-vi.mock('#src/renderer/src/store/mac-native-model', () => ({
-  useMacNativeModelStore: (selector: (state: unknown) => unknown) => {
+vi.mock('#src/renderer/src/store/local-model', () => ({
+  useLocalModelStore: (selector: (state: unknown) => unknown) => {
     return selector(storeMock)
   },
 }))
@@ -71,10 +71,10 @@ type DialogProps = {
 
 type RenderedView = { html: string; tree: ReactNode }
 
-type RowProps = { isChecked: boolean; model: MacNativeModel; onRemove: () => void; onToggle: () => void }
+type RowProps = { isChecked: boolean; model: LocalModel; onRemove: () => void; onToggle: () => void }
 
 type SourceFormProps = {
-  onDownload: (params: { option: MacNativeModelDownloadOption; repoId: string }) => Promise<void>
+  onDownload: (params: { option: LocalModelDownloadOption; repoId: string }) => Promise<void>
 }
 
 const onChangeMock = vi.fn()
@@ -85,20 +85,20 @@ const flushPromises = async (): Promise<void> => {
   })
 }
 
-const toOnDiskModel = (model: MacNativeCatalogModel): MacNativeModel => {
+const toOnDiskModel = (model: LocalCatalogModel): LocalModel => {
   return { id: model.id, repoId: model.repoId, sizeBytes: model.sizeBytes, title: model.title }
 }
 
 const toDownload = (
   modelId: string,
-  overrides: Partial<MacNativeModelDownloadProgress> = {},
-): MacNativeModelDownloadProgress => {
+  overrides: Partial<LocalModelDownloadProgress> = {},
+): LocalModelDownloadProgress => {
   return { errorMessage: null, modelId, receivedBytes: 0, state: 'queued', totalBytes: 0, ...overrides }
 }
 
 const renderManager = (overrides: Partial<ManagerProps> = {}): RenderedView => {
   return reactSsrHarnessSingleton().render({
-    component: MacNativeModelManager,
+    component: LocalModelManager,
     props: { allowedModels: [], onChange: onChangeMock, providerName: 'This Mac', ...overrides },
   })
 }
@@ -107,7 +107,7 @@ const listElements = (node: RenderedNode): RenderedElement[] => {
   return renderedTreeUtil.listElements({ node })
 }
 
-const getCatalogLine = (tree: RenderedNode, model: MacNativeCatalogModel): RenderedNode => {
+const getCatalogLine = (tree: RenderedNode, model: LocalCatalogModel): RenderedNode => {
   const entry = listElements(tree).find((element) => {
     const children = element.props.children
 
@@ -120,10 +120,7 @@ const getCatalogLine = (tree: RenderedNode, model: MacNativeCatalogModel): Rende
   return (entry.props.children as ReactNode[])[0]
 }
 
-const getCatalogButton = (
-  tree: RenderedNode,
-  model: MacNativeCatalogModel,
-): RenderedElement<{ onClick: () => void }> => {
+const getCatalogButton = (tree: RenderedNode, model: LocalCatalogModel): RenderedElement<{ onClick: () => void }> => {
   const button = listElements(getCatalogLine(tree, model)).find((element) => {
     return element.type === 'button'
   })
@@ -134,7 +131,7 @@ const getCatalogButton = (
   return button as RenderedElement<{ onClick: () => void }>
 }
 
-const getCatalogError = (tree: RenderedNode, model: MacNativeCatalogModel): unknown => {
+const getCatalogError = (tree: RenderedNode, model: LocalCatalogModel): unknown => {
   const message = listElements(getCatalogLine(tree, model)).find((element) => {
     return element.type === 'p'
   })
@@ -142,16 +139,16 @@ const getCatalogError = (tree: RenderedNode, model: MacNativeCatalogModel): unkn
   return message?.props.children
 }
 
-const getCatalogProgress = (tree: RenderedNode, model: MacNativeCatalogModel): RenderedElement | undefined => {
+const getCatalogProgress = (tree: RenderedNode, model: LocalCatalogModel): RenderedElement | undefined => {
   return listElements(getCatalogLine(tree, model)).find((element) => {
-    return element.type === MacNativeDownloadProgress
+    return element.type === LocalDownloadProgress
   })
 }
 
-const getProgressCancel = (tree: RenderedNode, model: MacNativeCatalogModel): (() => void) => {
+const getProgressCancel = (tree: RenderedNode, model: LocalCatalogModel): (() => void) => {
   const progress = renderedTreeUtil.getRequiredElement<{ onCancel: () => void }>({
     node: getCatalogLine(tree, model),
-    type: MacNativeDownloadProgress,
+    type: LocalDownloadProgress,
   })
 
   return progress.props.onCancel
@@ -159,7 +156,7 @@ const getProgressCancel = (tree: RenderedNode, model: MacNativeCatalogModel): ((
 
 const getRow = (tree: RenderedNode, modelId: string): RenderedElement<RowProps> | undefined => {
   return listElements(tree).find((element) => {
-    return element.type === MacNativeModelRow && (element.props.model as MacNativeModel | undefined)?.id === modelId
+    return element.type === LocalModelRow && (element.props.model as LocalModel | undefined)?.id === modelId
   }) as RenderedElement<RowProps> | undefined
 }
 
@@ -235,15 +232,15 @@ const getCustomRetryButton = (
 const startCustomDownload = async (): Promise<void> => {
   const sourceForm = renderedTreeUtil.getRequiredElement<SourceFormProps>({
     node: renderManager().tree,
-    type: MacNativeModelSourceForm,
+    type: LocalModelSourceForm,
   })
 
   await sourceForm.props.onDownload({ option: customOption, repoId: customRepoId })
 }
 
-const [largeModel, smallModel] = MAC_NATIVE_MODEL_CATALOG
+const [largeModel, smallModel] = LOCAL_MODEL_CATALOG
 
-const customOption: MacNativeModelDownloadOption = {
+const customOption: LocalModelDownloadOption = {
   modelId: 'qwen2.5-7b-instruct',
   sizeBytes: 4670482121,
   title: 'qwen2.5-7b-instruct-q4_k_m.gguf',
@@ -252,7 +249,7 @@ const customOption: MacNativeModelDownloadOption = {
 
 const customRepoId = 'Qwen/Qwen2.5-7B-Instruct-GGUF'
 
-const customModel: MacNativeModel = {
+const customModel: LocalModel = {
   id: customOption.modelId,
   repoId: customRepoId,
   sizeBytes: customOption.sizeBytes,
@@ -273,7 +270,7 @@ beforeEach(() => {
   storeMock.models = null
 })
 
-describe('MacNativeModelManager catalog model line', () => {
+describe('LocalModelManager catalog model line', () => {
   it('groups the models under the provider name', () => {
     const view = renderManager()
 
@@ -329,11 +326,11 @@ describe('MacNativeModelManager catalog model line', () => {
       const view = renderManager()
       const lineElements = listElements(getCatalogLine(view.tree, largeModel))
       const progress = lineElements.find((element) => {
-        return element.type === MacNativeDownloadProgress
+        return element.type === LocalDownloadProgress
       })
 
       expect(progress?.props.progress).toBe(reported)
-      expect(lineElements.some((element) => element.type === MacNativeModelRow)).toBe(false)
+      expect(lineElements.some((element) => element.type === LocalModelRow)).toBe(false)
       expect(lineElements.some((element) => element.type === 'button')).toBe(false)
       expect(view.html).not.toContain('Download (6.5 GB)')
       expect(view.html).toContain('Download (4.8 GB)')
@@ -368,7 +365,7 @@ describe('MacNativeModelManager catalog model line', () => {
   })
 })
 
-describe('MacNativeModelManager custom models', () => {
+describe('LocalModelManager custom models', () => {
   it('lists a model that is not in the catalog with its repository as detail', () => {
     storeMock.models = [customModel]
 
@@ -383,7 +380,7 @@ describe('MacNativeModelManager custom models', () => {
 
     const view = renderManager()
     const progress = listElements(view.tree).find((element) => {
-      return element.type === MacNativeDownloadProgress && element.props.progress === reported
+      return element.type === LocalDownloadProgress && element.props.progress === reported
     })
 
     expect(progress).toBeDefined()
@@ -402,7 +399,7 @@ describe('MacNativeModelManager custom models', () => {
   })
 })
 
-describe('MacNativeModelManager failed custom download', () => {
+describe('LocalModelManager failed custom download', () => {
   it('keeps a failed custom download listed, with its id and its message, but offers no retry when its start is not remembered', () => {
     storeMock.downloads = [toDownload(customModel.id, { errorMessage: 'Not enough space', state: 'error' })]
 
@@ -423,7 +420,7 @@ describe('MacNativeModelManager failed custom download', () => {
   it('shows the message of a failed custom download without the IPC prefix', () => {
     storeMock.downloads = [
       toDownload(customModel.id, {
-        errorMessage: "Error invoking remote method 'macNative:download': Error: Disk full",
+        errorMessage: "Error invoking remote method 'local:download': Error: Disk full",
         state: 'error',
       }),
     ]
@@ -456,7 +453,7 @@ describe('MacNativeModelManager failed custom download', () => {
   it('shows the message of a failed catalog download without the IPC prefix', () => {
     storeMock.downloads = [
       toDownload(largeModel.id, {
-        errorMessage: "Error invoking remote method 'macNative:download': Error: Disk full",
+        errorMessage: "Error invoking remote method 'local:download': Error: Disk full",
         state: 'error',
       }),
     ]
@@ -468,7 +465,7 @@ describe('MacNativeModelManager failed custom download', () => {
   })
 })
 
-describe('MacNativeModelManager custom download retry', () => {
+describe('LocalModelManager custom download retry', () => {
   it('offers a retry on a failed custom download that was started here, and retries with the same option and repository', async () => {
     await startCustomDownload()
     storeMock.downloads = [toDownload(customModel.id, { errorMessage: 'Not enough space', state: 'error' })]
@@ -486,7 +483,7 @@ describe('MacNativeModelManager custom download retry', () => {
     await startCustomDownload()
     storeMock.downloads = [toDownload(customModel.id, { errorMessage: 'Not enough space', state: 'error' })]
     storeMock.downloadRepoModel.mockRejectedValueOnce(
-      new Error("Error invoking remote method 'macNative:download': Error: Disk full"),
+      new Error("Error invoking remote method 'local:download': Error: Disk full"),
     )
 
     getCustomRetryButton(renderManager().tree, customModel.id)?.props.onClick()
@@ -508,7 +505,7 @@ describe('MacNativeModelManager custom download retry', () => {
     storeMock.downloadRepoModel.mockRejectedValueOnce(refusedError)
     const sourceForm = renderedTreeUtil.getRequiredElement<SourceFormProps>({
       node: renderManager().tree,
-      type: MacNativeModelSourceForm,
+      type: LocalModelSourceForm,
     })
 
     await expect(sourceForm.props.onDownload({ option: customOption, repoId: customRepoId })).rejects.toBe(refusedError)
@@ -545,7 +542,7 @@ describe('MacNativeModelManager custom download retry', () => {
   })
 })
 
-describe('MacNativeModelManager download actions', () => {
+describe('LocalModelManager download actions', () => {
   it('asks the store to download the catalog model whose button was clicked', async () => {
     getCatalogButton(renderManager().tree, largeModel).props.onClick()
     await flushPromises()
@@ -575,7 +572,7 @@ describe('MacNativeModelManager download actions', () => {
 
   it('shows the message of a download that could not start, without the IPC prefix, and offers a retry', async () => {
     storeMock.downloadCatalogModel.mockRejectedValueOnce(
-      new Error("Error invoking remote method 'macNative:download': Error: Disk full"),
+      new Error("Error invoking remote method 'local:download': Error: Disk full"),
     )
 
     getCatalogButton(renderManager().tree, largeModel).props.onClick()
@@ -615,7 +612,7 @@ describe('MacNativeModelManager download actions', () => {
   it('shows the message of a cancel request that failed, without the IPC prefix', async () => {
     storeMock.downloads = [toDownload(largeModel.id, { state: 'downloading' })]
     storeMock.cancelDownload.mockRejectedValueOnce(
-      new Error("Error invoking remote method 'macNative:cancelDownload': Error: Engine busy"),
+      new Error("Error invoking remote method 'local:cancelDownload': Error: Engine busy"),
     )
 
     getProgressCancel(renderManager().tree, largeModel)()
@@ -633,7 +630,7 @@ describe('MacNativeModelManager download actions', () => {
   })
 })
 
-describe('MacNativeModelManager allow list', () => {
+describe('LocalModelManager allow list', () => {
   it('adds a ticked model to the allow list and drops an unticked one', () => {
     storeMock.models = [toOnDiskModel(largeModel)]
 
@@ -675,7 +672,7 @@ describe('MacNativeModelManager allow list', () => {
   })
 })
 
-describe('MacNativeModelManager remove action', () => {
+describe('LocalModelManager remove action', () => {
   const allowedModels = [largeModel.id, 'other']
 
   it('asks for confirmation before removing a model, then removes it and unticks it', async () => {
@@ -688,7 +685,7 @@ describe('MacNativeModelManager remove action', () => {
     expect(dialog?.props).toMatchObject({
       confirmLabel: 'Remove',
       message:
-        'The model "Gemma 4 12B (QAT 4-bit)" is deleted from this Mac and stops being available. This cannot be undone.',
+        'The model "Gemma 4 12B (QAT 4-bit)" is deleted from this computer and stops being available. This cannot be undone.',
       title: 'Remove "Gemma 4 12B (QAT 4-bit)"?',
     })
     expect(view.html).toContain('This cannot be undone.')
@@ -717,7 +714,7 @@ describe('MacNativeModelManager remove action', () => {
   it('shows the message of a removal that failed, without the IPC prefix', async () => {
     storeMock.models = [toOnDiskModel(largeModel)]
     storeMock.removeModel.mockRejectedValueOnce(
-      new Error("Error invoking remote method 'macNative:remove': Error: File is busy"),
+      new Error("Error invoking remote method 'local:remove': Error: File is busy"),
     )
     getRow(renderManager({ allowedModels }).tree, largeModel.id)?.props.onRemove()
 

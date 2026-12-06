@@ -3,13 +3,9 @@ import { EventEmitter } from 'node:events'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
-import { macNativeEngineServiceSingleton } from '#src/main/business/service/mac-native-engine-service'
-import { MacNativeEngineStoppedError } from '#src/main/business/service/mac-native-engine-stopped-error'
-import {
-  MacNativeModelDal,
-  type MacNativeModelManifest,
-  type MacNativeStagingMarker,
-} from '#src/main/dal/mac-native-model-dal'
+import { localEngineServiceSingleton } from '#src/main/business/service/local-engine-service'
+import { LocalEngineStoppedError } from '#src/main/business/service/local-engine-stopped-error'
+import { LocalModelDal, type LocalModelManifest, type LocalStagingMarker } from '#src/main/dal/local-model-dal'
 import { settingsDalSingleton } from '#src/main/dal/settings-dal'
 import {
   type HuggingFaceFileDownload,
@@ -18,21 +14,21 @@ import {
 } from '#src/main/lib/hugging-face/hugging-face-hub'
 import { HuggingFacePublicRepositoryNotFoundError } from '#src/main/lib/hugging-face/hugging-face-public-repository-not-found-error'
 import { constant } from '#src/main/util/constants'
+import { LocalPlatformUtil } from '#src/main/util/local-platform-util'
 import { logger } from '#src/main/util/logger'
-import { MacNativePlatformUtil } from '#src/main/util/mac-native-platform-util'
 import { HuggingFaceRepoUtil } from '#src/shared/llm/hugging-face-repo-util'
-import { MAC_NATIVE_MODEL_CATALOG } from '#src/shared/llm/mac-native-model-catalog'
+import { LOCAL_MODEL_CATALOG } from '#src/shared/llm/local-model-catalog'
 import {
   LlmProviderKind,
   type LlmProviderSettings,
-  type MacNativeModel,
-  type MacNativeModelDownloadOption,
-  type MacNativeModelDownloadProgress,
-  type MacNativeModelDownloadState,
-  type MacNativeModelRepo,
+  type LocalModel,
+  type LocalModelDownloadOption,
+  type LocalModelDownloadProgress,
+  type LocalModelDownloadState,
+  type LocalModelRepo,
 } from '#src/shared/types'
 
-type MacNativeDownloadJob = {
+type LocalDownloadJob = {
   abortController: AbortController
   isCancelRequested: boolean
   modelId: string
@@ -43,16 +39,16 @@ type MacNativeDownloadJob = {
   weightPath: string
 }
 
-type MacNativeResumePlan = { expectedSizeBytes: number; isFinished: boolean; startByte: number }
+type LocalResumePlan = { expectedSizeBytes: number; isFinished: boolean; startByte: number }
 
-type MacNativeStagingFilePaths = { filePath: string; partFilePath: string; stagingPath: string }
+type LocalStagingFilePaths = { filePath: string; partFilePath: string; stagingPath: string }
 
-export class MacNativeModelService {
+export class LocalModelService {
   readonly events: EventEmitter
 
-  protected _activeJob: MacNativeDownloadJob | null = null
+  protected _activeJob: LocalDownloadJob | null = null
 
-  protected readonly _dal = new MacNativeModelDal()
+  protected readonly _dal = new LocalModelDal()
 
   protected readonly _hub = new HuggingFaceHub()
 
@@ -60,9 +56,9 @@ export class MacNativeModelService {
 
   protected _lastProgressEmittedAt = 0
 
-  protected readonly _platformUtil = new MacNativePlatformUtil()
+  protected readonly _platformUtil = new LocalPlatformUtil()
 
-  protected _queuedJobs: MacNativeDownloadJob[] = []
+  protected _queuedJobs: LocalDownloadJob[] = []
 
   protected readonly _repoUtil = new HuggingFaceRepoUtil()
 
@@ -102,7 +98,7 @@ export class MacNativeModelService {
     return Promise.resolve(true)
   }
 
-  async inspectRepo(params: { input: string }): Promise<MacNativeModelRepo> {
+  async inspectRepo(params: { input: string }): Promise<LocalModelRepo> {
     const { input } = params
     const parsedInput = this._repoUtil.parseInput({ input })
     if (parsedInput === undefined) {
@@ -123,7 +119,7 @@ export class MacNativeModelService {
     return { options, repoId }
   }
 
-  async listModels(): Promise<MacNativeModel[]> {
+  async listModels(): Promise<LocalModel[]> {
     const modelIds = this._dal.listModelIds()
 
     return await Promise.all(
@@ -133,7 +129,7 @@ export class MacNativeModelService {
     )
   }
 
-  async pruneAndListModels(): Promise<MacNativeModel[]> {
+  async pruneAndListModels(): Promise<LocalModel[]> {
     await this.pruneMissingAllowedModels()
 
     return await this.listModels()
@@ -152,9 +148,9 @@ export class MacNativeModelService {
   async removeModel(params: { modelId: string }): Promise<boolean> {
     const { modelId } = params
     await this.cancelDownload({ modelId })
-    const isInUse = macNativeEngineServiceSingleton().isModelInUse({ modelId })
+    const isInUse = localEngineServiceSingleton().isModelInUse({ modelId })
     if (isInUse) {
-      await macNativeEngineServiceSingleton().stop()
+      await localEngineServiceSingleton().stop()
     }
     if (!this._dal.isValidModelId({ modelId })) {
       return false
@@ -177,7 +173,7 @@ export class MacNativeModelService {
     if (job?.modelId !== modelId) {
       return
     }
-    const idleSeconds = Math.round(constant().macNativeLlm.downloadIdleTimeoutMs / 1000)
+    const idleSeconds = Math.round(constant().localLlm.downloadIdleTimeoutMs / 1000)
     const stallError = new Error(
       `The download stopped because no data arrived for ${String(idleSeconds)} seconds. Try again to resume it.`,
     )
@@ -219,7 +215,7 @@ export class MacNativeModelService {
     this._clearIdleTimer()
     this._idleTimer = setTimeout(() => {
       this._abortStalledJob({ modelId })
-    }, constant().macNativeLlm.downloadIdleTimeoutMs)
+    }, constant().localLlm.downloadIdleTimeoutMs)
     this._idleTimer.unref()
   }
 
@@ -230,7 +226,7 @@ export class MacNativeModelService {
     }
   }
 
-  protected _createJob(params: { modelId: string; repoId: string; weightPath: string }): MacNativeDownloadJob {
+  protected _createJob(params: { modelId: string; repoId: string; weightPath: string }): LocalDownloadJob {
     const { modelId, repoId, weightPath } = params
 
     return {
@@ -263,7 +259,7 @@ export class MacNativeModelService {
     })
   }
 
-  protected async _downloadJobModel(params: { job: MacNativeDownloadJob }): Promise<void> {
+  protected async _downloadJobModel(params: { job: LocalDownloadJob }): Promise<void> {
     const { job } = params
     const repoInfo = await this._hub.fetchRepoInfo({ repoId: job.repoId })
     const expectedSizeBytes = this._resolveWeightSizeBytes({ repoId: job.repoId, repoInfo, weightPath: job.weightPath })
@@ -285,7 +281,7 @@ export class MacNativeModelService {
     await this._dal.moveStagingToModel({ modelId: job.modelId })
   }
 
-  protected _emitActiveJobProgress(params: { errorMessage?: string; state: MacNativeModelDownloadState }): void {
+  protected _emitActiveJobProgress(params: { errorMessage?: string; state: LocalModelDownloadState }): void {
     const { errorMessage, state } = params
     const job = this._activeJob
     if (job === null) {
@@ -301,7 +297,7 @@ export class MacNativeModelService {
     })
   }
 
-  protected _emitDownloadChange(progress: MacNativeModelDownloadProgress): void {
+  protected _emitDownloadChange(progress: LocalModelDownloadProgress): void {
     this.events.emit('downloadChange', progress)
   }
 
@@ -313,7 +309,7 @@ export class MacNativeModelService {
     return String(error)
   }
 
-  protected _findJob(params: { modelId: string }): MacNativeDownloadJob | undefined {
+  protected _findJob(params: { modelId: string }): LocalDownloadJob | undefined {
     const { modelId } = params
     const activeJob = this._activeJob
     if (activeJob?.modelId === modelId) {
@@ -343,7 +339,7 @@ export class MacNativeModelService {
     this._emitActiveJobProgress({ errorMessage: this._errorMessage(failure), state: 'error' })
   }
 
-  protected async _installJobModel(params: { job: MacNativeDownloadJob }): Promise<void> {
+  protected async _installJobModel(params: { job: LocalDownloadJob }): Promise<void> {
     const { job } = params
     const isUnverified = this._dal.isModelUnverified({ modelId: job.modelId })
     if (isUnverified) {
@@ -365,7 +361,7 @@ export class MacNativeModelService {
     return filePath === null || filePath === weightPath
   }
 
-  protected _isOptionDownloadable(params: { option: MacNativeModelDownloadOption }): boolean {
+  protected _isOptionDownloadable(params: { option: LocalModelDownloadOption }): boolean {
     const { option } = params
     if (!this._dal.isValidModelId({ modelId: option.modelId })) {
       return false
@@ -374,7 +370,7 @@ export class MacNativeModelService {
     return !this._dal.isModelInstalled({ modelId: option.modelId })
   }
 
-  protected async _isStagingPinnedTo(params: { marker: MacNativeStagingMarker; modelId: string }): Promise<boolean> {
+  protected async _isStagingPinnedTo(params: { marker: LocalStagingMarker; modelId: string }): Promise<boolean> {
     const { marker, modelId } = params
     const stagedMarker = await this._dal.readStagingMarker({ modelId }).catch((error: unknown) => {
       logger().warn(`The staging marker of the local model "${modelId}" could not be read.`, error)
@@ -391,7 +387,7 @@ export class MacNativeModelService {
   protected _listRepoOptions(params: {
     filePath: string | null
     repoInfo: HuggingFaceRepoInfo
-  }): MacNativeModelDownloadOption[] {
+  }): LocalModelDownloadOption[] {
     const { filePath, repoInfo } = params
     const options = repoInfo.fileEntries
       .filter((fileEntry) => {
@@ -413,7 +409,7 @@ export class MacNativeModelService {
     })
   }
 
-  protected async _pinStagingToMarker(params: { marker: MacNativeStagingMarker; modelId: string }): Promise<void> {
+  protected async _pinStagingToMarker(params: { marker: LocalStagingMarker; modelId: string }): Promise<void> {
     const { marker, modelId } = params
     const isPinned = await this._isStagingPinnedTo({ marker, modelId })
     if (!isPinned) {
@@ -443,10 +439,10 @@ export class MacNativeModelService {
 
   protected async _prepareStaging(params: {
     expectedSizeBytes: number
-    marker: MacNativeStagingMarker
+    marker: LocalStagingMarker
     modelId: string
     weightPath: string
-  }): Promise<MacNativeResumePlan> {
+  }): Promise<LocalResumePlan> {
     const { expectedSizeBytes, marker, modelId, weightPath } = params
     const { filePath, partFilePath, stagingPath } = this._resolveStagingFilePaths({ modelId, weightPath })
     await this._pinStagingToMarker({ marker, modelId })
@@ -471,12 +467,12 @@ export class MacNativeModelService {
     this._armIdleTimer({ modelId })
     this._activeJob = { ...job, receivedBytes: job.receivedBytes + byteLength }
     const elapsedMs = Date.now() - this._lastProgressEmittedAt
-    if (elapsedMs >= constant().macNativeLlm.downloadProgressIntervalMs) {
+    if (elapsedMs >= constant().localLlm.downloadProgressIntervalMs) {
       this._emitActiveJobProgress({ state: 'downloading' })
     }
   }
 
-  protected async _readManifestIfExists(params: { modelId: string }): Promise<MacNativeModelManifest | undefined> {
+  protected async _readManifestIfExists(params: { modelId: string }): Promise<LocalModelManifest | undefined> {
     const { modelId } = params
     const parsedManifest: unknown = await this._dal.readManifest({ modelId }).catch((error: unknown) => {
       logger().warn(`The manifest of the local model "${modelId}" could not be read.`, error)
@@ -528,9 +524,9 @@ export class MacNativeModelService {
     )
   }
 
-  protected _resolveModelTitle(params: { manifest: MacNativeModelManifest | undefined; modelId: string }): string {
+  protected _resolveModelTitle(params: { manifest: LocalModelManifest | undefined; modelId: string }): string {
     const { manifest, modelId } = params
-    const catalogModel = MAC_NATIVE_MODEL_CATALOG.find((candidate) => {
+    const catalogModel = LOCAL_MODEL_CATALOG.find((candidate) => {
       return candidate.id === modelId
     })
     if (catalogModel !== undefined) {
@@ -543,7 +539,7 @@ export class MacNativeModelService {
     return modelId
   }
 
-  protected _resolveNoOptionError(params: { repoId: string; repoOptions: MacNativeModelDownloadOption[] }): Error {
+  protected _resolveNoOptionError(params: { repoId: string; repoOptions: LocalModelDownloadOption[] }): Error {
     const { repoId, repoOptions } = params
     if (repoOptions.length === 0) {
       return new Error(`The Hugging Face repository "${repoId}" holds no GGUF model.`)
@@ -566,7 +562,7 @@ export class MacNativeModelService {
     expectedSizeBytes: number
     filePath: string
     partFilePath: string
-  }): Promise<MacNativeResumePlan> {
+  }): Promise<LocalResumePlan> {
     const { expectedSizeBytes, filePath, partFilePath } = params
     const fileSizeBytes = await this._dal.readFileSizeBytes({ filePath })
     if (fileSizeBytes !== null) {
@@ -587,7 +583,7 @@ export class MacNativeModelService {
     return { expectedSizeBytes, isFinished: false, startByte: partSizeBytes }
   }
 
-  protected _resolveStagingFilePaths(params: { modelId: string; weightPath: string }): MacNativeStagingFilePaths {
+  protected _resolveStagingFilePaths(params: { modelId: string; weightPath: string }): LocalStagingFilePaths {
     const { modelId, weightPath } = params
     const stagingPath = this._dal.resolveStagingPath({ modelId })
     const filePath = this._dal.resolveStagingFilePath({ fileName: weightPath, modelId })
@@ -616,7 +612,7 @@ export class MacNativeModelService {
     filePath: string
     fileSizeBytes: number
     partFilePath: string
-  }): Promise<MacNativeResumePlan> {
+  }): Promise<LocalResumePlan> {
     const { expectedSizeBytes, filePath, fileSizeBytes, partFilePath } = params
     if (fileSizeBytes === expectedSizeBytes) {
       return { expectedSizeBytes, isFinished: true, startByte: expectedSizeBytes }
@@ -627,7 +623,7 @@ export class MacNativeModelService {
     return { expectedSizeBytes, isFinished: false, startByte: 0 }
   }
 
-  protected async _runJob(params: { job: MacNativeDownloadJob }): Promise<void> {
+  protected async _runJob(params: { job: LocalDownloadJob }): Promise<void> {
     const { job } = params
     this._activeJob = job
     try {
@@ -683,7 +679,7 @@ export class MacNativeModelService {
     this._setActiveJobProgress({ receivedBytes: sizeBytes, totalBytes: sizeBytes })
   }
 
-  protected async _toModel(params: { modelId: string }): Promise<MacNativeModel> {
+  protected async _toModel(params: { modelId: string }): Promise<LocalModel> {
     const { modelId } = params
     const manifest = await this._readManifestIfExists({ modelId })
     const sizeBytes = await this._dal.listFileSizeBytes({ dirPath: this._dal.resolveModelPath({ modelId }) })
@@ -697,9 +693,9 @@ export class MacNativeModelService {
   }
 
   protected async _transferWeight(params: {
-    job: MacNativeDownloadJob
+    job: LocalDownloadJob
     repoInfo: HuggingFaceRepoInfo
-    resumePlan: MacNativeResumePlan
+    resumePlan: LocalResumePlan
   }): Promise<void> {
     const { job, repoInfo, resumePlan } = params
     const { modelId, weightPath } = job
@@ -726,9 +722,9 @@ export class MacNativeModelService {
     const { modelId } = params
     this._emitActiveJobProgress({ state: 'verifying' })
     try {
-      await macNativeEngineServiceSingleton().verifyModel({ modelId })
+      await localEngineServiceSingleton().verifyModel({ modelId })
     } catch (error) {
-      if (error instanceof MacNativeEngineStoppedError) {
+      if (error instanceof LocalEngineStoppedError) {
         this._emitActiveJobProgress({ state: 'cancelled' })
 
         return
@@ -757,7 +753,7 @@ export class MacNativeModelService {
 
   protected _withoutMissingAllowedModels(params: { provider: LlmProviderSettings }): LlmProviderSettings {
     const { provider } = params
-    if (provider.kind !== LlmProviderKind.MAC_NATIVE) {
+    if (provider.kind !== LlmProviderKind.LOCAL) {
       return provider
     }
     const allowedModels = provider.allowedModels.filter((modelId) => {
@@ -772,7 +768,7 @@ export class MacNativeModelService {
 
   protected async _writeDownload(params: {
     download: HuggingFaceFileDownload
-    job: MacNativeDownloadJob
+    job: LocalDownloadJob
     partFilePath: string
   }): Promise<void> {
     const { download, job, partFilePath } = params
@@ -795,4 +791,4 @@ export class MacNativeModelService {
   }
 }
 
-export const macNativeModelServiceSingleton = singletonPattern(() => new MacNativeModelService())
+export const localModelServiceSingleton = singletonPattern(() => new LocalModelService())

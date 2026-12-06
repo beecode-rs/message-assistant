@@ -113,7 +113,7 @@ export class LlamaCppServer {
   protected _baseUrl(params: { port: number }): string {
     const { port } = params
 
-    return `http://${constant().macNativeLlm.host}:${String(port)}`
+    return `http://${constant().localLlm.host}:${String(port)}`
   }
 
   protected _endError(params: { error: Error | null; hasNeverStarted: boolean }): Error | null {
@@ -151,7 +151,7 @@ export class LlamaCppServer {
     return new Promise((resolve) => {
       const timeout = setTimeout(() => {
         resolve(false)
-      }, constant().macNativeLlm.engineStopTimeoutMs)
+      }, constant().localLlm.engineStopTimeoutMs)
       void running.isGone.then(() => {
         clearTimeout(timeout)
         resolve(true)
@@ -163,7 +163,7 @@ export class LlamaCppServer {
     const { port } = params
     try {
       const response = await fetch(`${this._baseUrl({ port })}/health`, {
-        signal: AbortSignal.timeout(constant().macNativeLlm.healthRequestTimeoutMs),
+        signal: AbortSignal.timeout(constant().localLlm.healthRequestTimeoutMs),
       })
 
       return response.status === 200
@@ -186,14 +186,14 @@ export class LlamaCppServer {
     this._assertIsStillLoading({ running })
     this._throwIfCancelled({ isCancelled: running.isLoadCancelled })
     if (Date.now() >= deadlineAt) {
-      const readyTimeoutSeconds = Math.round(constant().macNativeLlm.engineReadyTimeoutMs / 1000)
+      const readyTimeoutSeconds = Math.round(constant().localLlm.engineReadyTimeoutMs / 1000)
 
       throw new Error(`The local model did not finish loading within ${String(readyTimeoutSeconds)} seconds.`)
     }
     if (await this._hasOkHealthStatus({ port: running.port })) {
       return
     }
-    await delay(constant().macNativeLlm.healthPollIntervalMs)
+    await delay(constant().localLlm.healthPollIntervalMs)
 
     return this._pollHealth({ deadlineAt, running })
   }
@@ -223,7 +223,7 @@ export class LlamaCppServer {
 
   protected _resolveReasoningBudget(params: { isThinkingEnabled: boolean }): number {
     const { isThinkingEnabled } = params
-    const reasoningBudget = constant().macNativeLlm.engineReasoningBudget
+    const reasoningBudget = constant().localLlm.engineReasoningBudget
     if (isThinkingEnabled) {
       return reasoningBudget.unlimited
     }
@@ -244,7 +244,7 @@ export class LlamaCppServer {
       '--model',
       modelFilePath,
       '--host',
-      constant().macNativeLlm.host,
+      constant().localLlm.host,
       '--port',
       String(port),
       '--ctx-size',
@@ -333,7 +333,7 @@ export class LlamaCppServer {
   protected async _waitUntilReady(params: { running: RunningServer }): Promise<void> {
     const { running } = params
     await this._pollHealth({
-      deadlineAt: Date.now() + constant().macNativeLlm.engineReadyTimeoutMs,
+      deadlineAt: Date.now() + constant().localLlm.engineReadyTimeoutMs,
       running,
     })
   }

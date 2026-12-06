@@ -3,16 +3,16 @@ import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { ContextTokensInput } from '#src/renderer/src/component/settings/context-tokens-input'
-import { MacNativeEngineStatusLine } from '#src/renderer/src/component/settings/mac-native-engine-status-line'
-import { MacNativeIdleUnloadInput } from '#src/renderer/src/component/settings/mac-native-idle-unload-input'
-import { MacNativeModelManager } from '#src/renderer/src/component/settings/mac-native-model-manager'
+import { LocalEngineStatusLine } from '#src/renderer/src/component/settings/local-engine-status-line'
+import { LocalIdleUnloadInput } from '#src/renderer/src/component/settings/local-idle-unload-input'
+import { LocalModelManager } from '#src/renderer/src/component/settings/local-model-manager'
 import { ProviderModelList } from '#src/renderer/src/component/settings/provider-model-list'
 import { ThinkingToggle } from '#src/renderer/src/component/settings/thinking-toggle'
 import { ConfirmDialog } from '#src/renderer/src/component/ui/confirm-dialog'
 import { ExpandChevron } from '#src/renderer/src/component/ui/expand-chevron'
 import { Row } from '#src/renderer/src/component/ui/row'
 import { Select, type SelectOption } from '#src/renderer/src/component/ui/select'
-import { useMacNativeModelStore } from '#src/renderer/src/store/mac-native-model'
+import { useLocalModelStore } from '#src/renderer/src/store/local-model'
 import { LlmProviderUtil } from '#src/shared/llm/llm-provider-util'
 import { LlmProviderEndpoint, LlmProviderKind, type LlmProviderSettings } from '#src/shared/types'
 
@@ -23,7 +23,7 @@ export function ProviderCard(props: {
   providers: LlmProviderSettings[]
 }): React.JSX.Element {
   const { onChange, onRemove, provider, providers } = props
-  const capabilities = useMacNativeModelStore((s) => s.capabilities)
+  const capabilities = useLocalModelStore((s) => s.capabilities)
   const [draftName, setDraftName] = useState(provider.name)
   const [nameError, setNameError] = useState<string | null>(null)
   const [isApiKeyVisible, setIsApiKeyVisible] = useState(false)
@@ -33,8 +33,8 @@ export function ProviderCard(props: {
   const llmProviderUtil = new LlmProviderUtil()
   const endpoints = llmProviderUtil.listEndpoints({ kind: provider.kind })
   const hasEndpointChoice = endpoints.length > 1
-  const isMacNativeSupported = capabilities?.isMacNativeLlmSupported ?? false
-  const macNativeUnsupportedReason = getMacNativeUnsupportedReason()
+  const isLocalSupported = capabilities?.isLocalLlmSupported ?? false
+  const localUnsupportedReason = getLocalUnsupportedReason()
   const selectedEndpoint = getSelectedEndpoint()
   const bodyId = `${provider.id}-body`
   const modelListCacheKey = `${provider.id}:${provider.kind}:${provider.baseUrl}`
@@ -96,19 +96,19 @@ export function ProviderCard(props: {
             onClick={() => {
               setIsRemoveConfirmVisible(true)
             }}
-            className={`${iconButtonClassName} hover:text-red-500`}
+            className="p-1.5 rounded-md text-red-500 hover:text-red-600 hover:bg-red-500/10 transition-colors"
           >
             <Trash2 size={14} />
           </button>
         </div>
         {nameError !== null && <p className="px-4 py-2 text-xs text-red-500">{nameError}</p>}
-        {macNativeUnsupportedReason !== null && (
+        {localUnsupportedReason !== null && (
           <p className="px-4 py-2 text-xs text-amber-700 dark:text-amber-400 break-words selectable">
-            {macNativeUnsupportedReason}
+            {localUnsupportedReason}
           </p>
         )}
         <div id={bodyId} hidden={!isExpanded} className="divide-y divide-mid-gray/15">
-          {provider.kind !== LlmProviderKind.MAC_NATIVE && (
+          {provider.kind !== LlmProviderKind.LOCAL && (
             <Row title="API URL" description={getUrlDescription()}>
               <div className="flex items-center gap-2">
                 {hasEndpointChoice && (
@@ -144,13 +144,13 @@ export function ProviderCard(props: {
           )}
           {llmProviderUtil.hasIdleUnloadSeconds({ kind: provider.kind }) && (
             <div>
-              <MacNativeIdleUnloadInput
+              <LocalIdleUnloadInput
                 valueSeconds={llmProviderUtil.resolveIdleUnloadSeconds({ provider })}
                 onChangeSeconds={(idleUnloadSeconds) => {
                   onChange(llmProviderUtil.withIdleUnloadSeconds({ idleUnloadSeconds, provider }))
                 }}
               />
-              <MacNativeEngineStatusLine />
+              <LocalEngineStatusLine />
             </div>
           )}
           {llmProviderUtil.hasThinking({ kind: provider.kind }) && (
@@ -224,7 +224,7 @@ export function ProviderCard(props: {
   }
 
   function getKindOptions(): SelectOption<LlmProviderKind>[] {
-    const supportedKinds = llmProviderUtil.listProviderKinds({ isMacNativeSupported })
+    const supportedKinds = llmProviderUtil.listProviderKinds({ isLocalSupported })
     const kinds = Object.values(LlmProviderKind).filter((kind) => {
       return kind === provider.kind || supportedKinds.includes(kind)
     })
@@ -234,21 +234,21 @@ export function ProviderCard(props: {
     })
   }
 
-  function getMacNativeUnsupportedReason(): string | null {
-    if (provider.kind !== LlmProviderKind.MAC_NATIVE || capabilities === null) {
+  function getLocalUnsupportedReason(): string | null {
+    if (provider.kind !== LlmProviderKind.LOCAL || capabilities === null) {
       return null
     }
-    if (capabilities.isMacNativeLlmSupported) {
+    if (capabilities.isLocalLlmSupported) {
       return null
     }
 
-    return capabilities.macNativeLlmUnsupportedReason
+    return capabilities.localLlmUnsupportedReason
   }
 
   function getModelManager(): React.JSX.Element {
-    if (provider.kind === LlmProviderKind.MAC_NATIVE) {
+    if (provider.kind === LlmProviderKind.LOCAL) {
       return (
-        <MacNativeModelManager
+        <LocalModelManager
           allowedModels={provider.allowedModels}
           onChange={(allowedModels) => {
             onChange({ ...provider, allowedModels })

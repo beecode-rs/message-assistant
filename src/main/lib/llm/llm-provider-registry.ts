@@ -2,10 +2,10 @@ import { typeUtil } from '@beecode/msh-util/type-util'
 
 import { AnthropicProvider } from '#src/main/lib/llm/anthropic-provider'
 import type { LlmProviderAdapter } from '#src/main/lib/llm/llm-provider'
-import { MacNativeProvider } from '#src/main/lib/llm/mac-native-provider'
+import { LocalProvider } from '#src/main/lib/llm/local-provider'
 import { OllamaProvider } from '#src/main/lib/llm/ollama-provider'
 import { ZaiProvider } from '#src/main/lib/llm/zai-provider'
-import { MacNativePlatformUtil } from '#src/main/util/mac-native-platform-util'
+import { LocalPlatformUtil } from '#src/main/util/local-platform-util'
 import { LlmProviderKind } from '#src/shared/types'
 
 export class LlmProviderRegistry {
@@ -29,13 +29,13 @@ export class LlmProviderRegistry {
           providerName,
         })
       }
-      case LlmProviderKind.MAC_NATIVE: {
-        const unsupportedReason = new MacNativePlatformUtil().unsupportedReason()
+      case LlmProviderKind.LOCAL: {
+        const unsupportedReason = new LocalPlatformUtil().unsupportedReason()
         if (unsupportedReason !== null) {
           throw new Error(unsupportedReason)
         }
 
-        return new MacNativeProvider({ contextTokens, idleUnloadSeconds, isThinkingEnabled, providerName })
+        return new LocalProvider({ contextTokens, idleUnloadSeconds, isThinkingEnabled, providerName })
       }
       case LlmProviderKind.OLLAMA: {
         return new OllamaProvider({ baseUrl: normalizedBaseUrl, contextTokens, isThinkingEnabled, providerName })

@@ -5,8 +5,8 @@ import { askWindowLifeCycleSingleton } from '#src/main/app-boot/init/ask-window-
 import { DalLifeCycle } from '#src/main/app-boot/init/dal-life-cycle'
 import { grammarWindowLifeCycleSingleton } from '#src/main/app-boot/init/grammar-window-life-cycle'
 import { IpcLifeCycle } from '#src/main/app-boot/init/ipc-life-cycle'
+import { LocalEngineLifeCycle } from '#src/main/app-boot/init/local-engine-life-cycle'
 import { LoginItemLifeCycle } from '#src/main/app-boot/init/login-item-life-cycle'
-import { MacNativeEngineLifeCycle } from '#src/main/app-boot/init/mac-native-engine-life-cycle'
 import { type MainWindowLifeCycle } from '#src/main/app-boot/init/main-window-life-cycle'
 import { PlatformLifeCycle } from '#src/main/app-boot/init/platform-life-cycle'
 import { ShortcutsLifeCycle } from '#src/main/app-boot/init/shortcuts-life-cycle'
@@ -39,7 +39,7 @@ export class ElectronApp extends AppFlow {
         new IpcLifeCycle({ askWindowGetter, grammarWindowGetter, windowGetter }),
         new LoginItemLifeCycle(),
         new UpdateCheckLifeCycle(),
-        new MacNativeEngineLifeCycle(),
+        new LocalEngineLifeCycle(),
       ],
     )
   }

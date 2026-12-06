@@ -4,26 +4,26 @@ import { api } from '#src/renderer/src/api'
 import { SettingsSection } from '#src/renderer/src/component/settings-section'
 import { type Section, Sidebar } from '#src/renderer/src/component/sidebar'
 import { useTheme } from '#src/renderer/src/lib/use-theme'
-import { useMacNativeModelStore } from '#src/renderer/src/store/mac-native-model'
+import { useLocalModelStore } from '#src/renderer/src/store/local-model'
 import { useSettingsStore } from '#src/renderer/src/store/settings'
 
 export default function App(): React.JSX.Element {
   const [section, setSection] = useState<Section>('general')
   const settings = useSettingsStore((s) => s.settings)
-  const loadMacNativeModels = useMacNativeModelStore((s) => s.load)
+  const loadLocalModels = useLocalModelStore((s) => s.load)
   const loadSettings = useSettingsStore((s) => s.load)
   const replaceSettings = useSettingsStore((s) => s.replace)
 
   useEffect(() => {
     void loadSettings()
-    void loadMacNativeModels()
+    void loadLocalModels()
 
     const offSettings = api.onSettingsChanged(replaceSettings)
 
     return () => {
       offSettings()
     }
-  }, [loadMacNativeModels, loadSettings, replaceSettings])
+  }, [loadLocalModels, loadSettings, replaceSettings])
 
   useTheme(settings?.theme)
 

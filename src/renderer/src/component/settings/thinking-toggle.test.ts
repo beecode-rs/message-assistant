@@ -1,6 +1,6 @@
 // Supplements: no thinking-toggle.contract.yaml exists on purpose: ThinkingToggle is a React
 // component, which contract yaml cannot render. Covered here through server rendering the way
-// mac-native-idle-unload-input.test.ts does it: the row names the setting and explains it for the
+// local-idle-unload-input.test.ts does it: the row names the setting and explains it for the
 // kind of the provider and for no other kind, the switch reports the stored state, and clicking the
 // switch (rendered on its own with the props the row gives it) hands the parent the opposite state.
 import type { ReactNode } from 'react'

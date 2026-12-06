@@ -10,15 +10,15 @@ methods:
         result: Disk full
       # the prefix Electron puts around an Error thrown by the main process is cut, "Error: " included
       - params:
-          - error: 'new Error("Error invoking remote method ''downloadMacNativeModel'': Error: Disk full")'
+          - error: 'new Error("Error invoking remote method ''downloadLocalModel'': Error: Disk full")'
         result: Disk full
       # the main process threw something that is not an Error, so there is no "Error: " to cut
       - params:
-          - error: 'new Error("Error invoking remote method ''cancelMacNativeModelDownload'': Cancelled by the user")'
+          - error: 'new Error("Error invoking remote method ''cancelLocalModelDownload'': Cancelled by the user")'
         result: Cancelled by the user
       # the channel name may hold a colon or a dot
       - params:
-          - error: 'new Error("Error invoking remote method ''mac-native:model:download'': Error: boom")'
+          - error: 'new Error("Error invoking remote method ''local:model:download'': Error: boom")'
         result: boom
       # only one "Error: " is cut, a second one belongs to the message
       - params:
@@ -34,10 +34,10 @@ methods:
         result: Error invoking a remote method failed
       # a plain string carries the same prefix, for one the main process rejected with
       - params:
-          - error: "Error invoking remote method 'downloadMacNativeModel': Error: Disk full"
+          - error: "Error invoking remote method 'downloadLocalModel': Error: Disk full"
         result: Disk full
       - params:
-          - error: "Error invoking remote method 'cancelMacNativeModelDownload': Cancelled by the user"
+          - error: "Error invoking remote method 'cancelLocalModelDownload': Cancelled by the user"
         result: Cancelled by the user
       # the rules of the Error cases hold for a string too
       - params:

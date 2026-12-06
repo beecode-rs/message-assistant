@@ -1,4 +1,4 @@
-// Supplements: no mac-native-model-row.contract.yaml exists on purpose: MacNativeModelRow is a
+// Supplements: no local-model-row.contract.yaml exists on purpose: LocalModelRow is a
 // React component, which contract yaml cannot render. Covered here through server rendering with
 // ReactSsrHarness, which captures the element tree the component returns so a test can read the
 // checkbox state off it and reach its handlers. Covered: the checkbox mirrors the allow list and
@@ -11,8 +11,8 @@ import {
   type RenderedElement,
   renderedTreeUtil,
 } from '#src/renderer/src/component/settings/__tests__/rendered-tree-util'
-import { MacNativeModelRow } from '#src/renderer/src/component/settings/mac-native-model-row'
-import type { MacNativeModel } from '#src/shared/types'
+import { LocalModelRow } from '#src/renderer/src/component/settings/local-model-row'
+import type { LocalModel } from '#src/shared/types'
 
 type CheckboxProps = { checked: boolean; onChange: () => void; title: string }
 
@@ -21,7 +21,7 @@ type RemoveButtonProps = { onClick: () => void }
 type RowProps = {
   detail: string | null
   isChecked: boolean
-  model: MacNativeModel
+  model: LocalModel
   onRemove: () => void
   onToggle: () => void
 }
@@ -34,7 +34,7 @@ type RenderedRow = {
   removeButton: RenderedElement<RemoveButtonProps>
 }
 
-const model: MacNativeModel = {
+const model: LocalModel = {
   id: 'qwen2.5-7b-instruct',
   repoId: 'Qwen/Qwen2.5-7B-Instruct-GGUF',
   sizeBytes: 4670482121,
@@ -45,7 +45,7 @@ const renderRow = (overrides: Partial<RowProps> = {}): RenderedRow => {
   const onRemove = vi.fn<() => void>()
   const onToggle = vi.fn<() => void>()
   const { html, tree } = reactSsrHarnessSingleton().render({
-    component: MacNativeModelRow,
+    component: LocalModelRow,
     props: { detail: null, isChecked: false, model, onRemove, onToggle, ...overrides },
   })
   const elements = renderedTreeUtil.listElements({ node: tree })
@@ -59,7 +59,7 @@ const renderRow = (overrides: Partial<RowProps> = {}): RenderedRow => {
   }
 }
 
-describe('MacNativeModelRow', () => {
+describe('LocalModelRow', () => {
   it('shows the checkbox as the allowed switch, following the allow list', () => {
     expect(renderRow().checkbox.props).toMatchObject({ checked: false, title: 'Allowed' })
     expect(renderRow({ isChecked: true }).checkbox.props.checked).toBe(true)

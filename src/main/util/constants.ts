@@ -67,14 +67,7 @@ export const constant = singletonPattern(() => {
         thinkingMinGlmVersion: { major: 4, minor: 5 },
       },
     },
-    localNetwork: {
-      probePort: 9,
-      probeTimeoutMs: 2000,
-    },
-    logger: {
-      defaultLogLevel: LogLevel.INFO,
-    },
-    macNativeLlm: {
+    localLlm: {
       downloadIdleTimeoutMs: 30000,
       downloadProgressIntervalMs: 500,
       engineReadyTimeoutMs: 180000,
@@ -91,6 +84,13 @@ export const constant = singletonPattern(() => {
       serverFileName: 'llama-server',
       serverPidFileName: 'llama-server.pid',
       staleServerExitTimeoutMs: 3000,
+    },
+    localNetwork: {
+      probePort: 9,
+      probeTimeoutMs: 2000,
+    },
+    logger: {
+      defaultLogLevel: LogLevel.INFO,
     },
     macPermissions: {
       accessibilitySettingsUrl:
@@ -110,6 +110,11 @@ export const constant = singletonPattern(() => {
     settings: {
       currentSchemaVersion: currentSettingsSchemaVersion,
       defaultSettings,
+      legacyLocalProvider: {
+        kind: 'MAC_NATIVE',
+        name: 'Mac native',
+        optionsKey: 'macNative',
+      },
     },
     textSelection: {
       copyPollStepMs: 10,

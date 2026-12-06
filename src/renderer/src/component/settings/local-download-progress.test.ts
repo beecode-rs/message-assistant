@@ -1,5 +1,5 @@
-// Supplements: no mac-native-download-progress.contract.yaml exists on purpose:
-// MacNativeDownloadProgress is a React component, which contract yaml cannot render. Covered here
+// Supplements: no local-download-progress.contract.yaml exists on purpose:
+// LocalDownloadProgress is a React component, which contract yaml cannot render. Covered here
 // through server rendering with ReactSsrHarness, which captures the element tree the component
 // returns so a test can read the label and the bar width off it. Covered: the label and the bar for
 // each state the manager shows (queued, downloading with and without a known size, verifying), the
@@ -11,9 +11,9 @@ import {
   type RenderedElement,
   renderedTreeUtil,
 } from '#src/renderer/src/component/settings/__tests__/rendered-tree-util'
-import { MacNativeDownloadProgress } from '#src/renderer/src/component/settings/mac-native-download-progress'
+import { LocalDownloadProgress } from '#src/renderer/src/component/settings/local-download-progress'
 import { CancelButton } from '#src/renderer/src/component/ui/cancel-button'
-import type { MacNativeModelDownloadProgress } from '#src/shared/types'
+import type { LocalModelDownloadProgress } from '#src/shared/types'
 
 type BarProps = { className: string; style: { width: string } }
 
@@ -24,7 +24,7 @@ type RenderedProgress = {
   onCancel: () => void
 }
 
-const toProgress = (overrides: Partial<MacNativeModelDownloadProgress> = {}): MacNativeModelDownloadProgress => {
+const toProgress = (overrides: Partial<LocalModelDownloadProgress> = {}): LocalModelDownloadProgress => {
   return {
     errorMessage: null,
     modelId: 'gemma-4-12b-it-qat-q4_0',
@@ -35,10 +35,10 @@ const toProgress = (overrides: Partial<MacNativeModelDownloadProgress> = {}): Ma
   }
 }
 
-const renderProgress = (progress: MacNativeModelDownloadProgress): RenderedProgress => {
+const renderProgress = (progress: LocalModelDownloadProgress): RenderedProgress => {
   const onCancel = vi.fn<() => void>()
   const { tree } = reactSsrHarnessSingleton().render({
-    component: MacNativeDownloadProgress,
+    component: LocalDownloadProgress,
     props: { onCancel, progress },
   })
   const elements = renderedTreeUtil.listElements({ node: tree })
@@ -57,7 +57,7 @@ const renderProgress = (progress: MacNativeModelDownloadProgress): RenderedProgr
   }
 }
 
-describe('MacNativeDownloadProgress', () => {
+describe('LocalDownloadProgress', () => {
   it('shows a queued download at zero, without a pulsing bar', () => {
     const rendered = renderProgress(toProgress({ state: 'queued' }))
 

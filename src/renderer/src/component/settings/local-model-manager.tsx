@@ -1,28 +1,28 @@
 import { Download, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { MacNativeDownloadProgress } from '#src/renderer/src/component/settings/mac-native-download-progress'
-import { MacNativeModelRow } from '#src/renderer/src/component/settings/mac-native-model-row'
-import { MacNativeModelSourceForm } from '#src/renderer/src/component/settings/mac-native-model-source-form'
+import { LocalDownloadProgress } from '#src/renderer/src/component/settings/local-download-progress'
+import { LocalModelRow } from '#src/renderer/src/component/settings/local-model-row'
+import { LocalModelSourceForm } from '#src/renderer/src/component/settings/local-model-source-form'
 import { ConfirmDialog } from '#src/renderer/src/component/ui/confirm-dialog'
 import { Row } from '#src/renderer/src/component/ui/row'
 import { formatSingleton } from '#src/renderer/src/lib/format'
 import { ipcError } from '#src/renderer/src/lib/ipc-error'
-import { useMacNativeModelStore } from '#src/renderer/src/store/mac-native-model'
-import { MAC_NATIVE_MODEL_CATALOG } from '#src/shared/llm/mac-native-model-catalog'
+import { useLocalModelStore } from '#src/renderer/src/store/local-model'
+import { LOCAL_MODEL_CATALOG } from '#src/shared/llm/local-model-catalog'
 import {
-  type MacNativeCatalogModel,
-  type MacNativeModel,
-  type MacNativeModelDownloadOption,
-  type MacNativeModelDownloadProgress,
-  type MacNativeModelDownloadState,
+  type LocalCatalogModel,
+  type LocalModel,
+  type LocalModelDownloadOption,
+  type LocalModelDownloadProgress,
+  type LocalModelDownloadState,
 } from '#src/shared/types'
 
 type CatalogModelState =
-  | { download: MacNativeModelDownloadProgress; state: 'downloading' }
+  | { download: LocalModelDownloadProgress; state: 'downloading' }
   | { errorMessage: string; state: 'failed' }
   | { state: 'notDownloaded' }
-  | { model: MacNativeModel; state: 'onDisk' }
+  | { model: LocalModel; state: 'onDisk' }
 
 type DownloadStartError = {
   errorMessage: string
@@ -30,7 +30,7 @@ type DownloadStartError = {
 }
 
 type StartedRepoDownload = {
-  option: MacNativeModelDownloadOption
+  option: LocalModelDownloadOption
   repoId: string
 }
 
@@ -39,25 +39,25 @@ const BUTTON_CLASS_NAME =
 
 const ERROR_TEXT_CLASS_NAME = 'text-xs text-amber-700 dark:text-amber-400 break-words selectable'
 
-export function MacNativeModelManager(props: {
+export function LocalModelManager(props: {
   allowedModels: string[]
   onChange: (allowedModels: string[]) => void
   providerName: string
 }): React.JSX.Element {
   const { allowedModels, onChange, providerName } = props
-  const cancelDownload = useMacNativeModelStore((s) => s.cancelDownload)
-  const downloadCatalogModel = useMacNativeModelStore((s) => s.downloadCatalogModel)
-  const downloadRepoModel = useMacNativeModelStore((s) => s.downloadRepoModel)
-  const downloads = useMacNativeModelStore((s) => s.downloads)
-  const models = useMacNativeModelStore((s) => s.models)
-  const removeModel = useMacNativeModelStore((s) => s.removeModel)
+  const cancelDownload = useLocalModelStore((s) => s.cancelDownload)
+  const downloadCatalogModel = useLocalModelStore((s) => s.downloadCatalogModel)
+  const downloadRepoModel = useLocalModelStore((s) => s.downloadRepoModel)
+  const downloads = useLocalModelStore((s) => s.downloads)
+  const models = useLocalModelStore((s) => s.models)
+  const removeModel = useLocalModelStore((s) => s.removeModel)
   const [actionError, setActionError] = useState<string | null>(null)
   const [downloadStartError, setDownloadStartError] = useState<DownloadStartError | null>(null)
-  const [removeCandidate, setRemoveCandidate] = useState<MacNativeModel | null>(null)
+  const [removeCandidate, setRemoveCandidate] = useState<LocalModel | null>(null)
   const [startedDownloadModelIds, setStartedDownloadModelIds] = useState<string[]>([])
   const [startedRepoDownloads, setStartedRepoDownloads] = useState<StartedRepoDownload[]>([])
   const onDiskModels = models ?? []
-  const catalogModelIds = MAC_NATIVE_MODEL_CATALOG.map((model) => {
+  const catalogModelIds = LOCAL_MODEL_CATALOG.map((model) => {
     return model.id
   })
   const customModels = onDiskModels.filter((model) => {
@@ -81,13 +81,13 @@ export function MacNativeModelManager(props: {
     <>
       <Row
         title="Models"
-        description="Download a model to this Mac. A finished download is ticked by itself; only ticked models can be picked for a grammar check or an answer."
+        description="Download a model to this computer. A finished download is ticked by itself; only ticked models can be picked for a grammar check or an answer."
         isStacked
       >
         <div className="flex flex-col gap-2">
           {actionError !== null && <p className={ERROR_TEXT_CLASS_NAME}>{actionError}</p>}
           <div role="group" aria-label={`${providerName} models`} className="flex flex-col gap-0.5">
-            {MAC_NATIVE_MODEL_CATALOG.map((model) => {
+            {LOCAL_MODEL_CATALOG.map((model) => {
               return getCatalogModelEntry({ model })
             })}
             {customModels.map((model) => {
@@ -97,13 +97,13 @@ export function MacNativeModelManager(props: {
               return getCustomDownloadEntry({ download })
             })}
           </div>
-          <MacNativeModelSourceForm onDownload={startRepoDownload} />
+          <LocalModelSourceForm onDownload={startRepoDownload} />
         </div>
       </Row>
       {removeCandidate !== null && (
         <ConfirmDialog
           title={`Remove "${removeCandidate.title}"?`}
-          message={`The model "${removeCandidate.title}" is deleted from this Mac and stops being available. This cannot be undone.`}
+          message={`The model "${removeCandidate.title}" is deleted from this computer and stops being available. This cannot be undone.`}
           confirmLabel="Remove"
           onConfirm={() => {
             void confirmRemove()
@@ -139,13 +139,13 @@ export function MacNativeModelManager(props: {
     })
   }
 
-  function isDownloadActive(params: { state: MacNativeModelDownloadState }): boolean {
+  function isDownloadActive(params: { state: LocalModelDownloadState }): boolean {
     const { state } = params
 
     return state === 'queued' || state === 'downloading' || state === 'verifying'
   }
 
-  function isCustomDownloadShown(params: { state: MacNativeModelDownloadState }): boolean {
+  function isCustomDownloadShown(params: { state: LocalModelDownloadState }): boolean {
     const { state } = params
 
     return isDownloadActive({ state }) || state === 'error'
@@ -193,7 +193,7 @@ export function MacNativeModelManager(props: {
     })
   }
 
-  function getCatalogModelEntry(params: { model: MacNativeCatalogModel }): React.JSX.Element {
+  function getCatalogModelEntry(params: { model: LocalCatalogModel }): React.JSX.Element {
     const { model } = params
 
     return (
@@ -204,7 +204,7 @@ export function MacNativeModelManager(props: {
     )
   }
 
-  function getCatalogModelLine(params: { model: MacNativeCatalogModel }): React.JSX.Element {
+  function getCatalogModelLine(params: { model: LocalCatalogModel }): React.JSX.Element {
     const { model } = params
     const modelState = getCatalogModelState({ model })
 
@@ -213,7 +213,7 @@ export function MacNativeModelManager(props: {
         return (
           <div className="flex flex-col gap-1 px-2 py-1.5">
             <span className="text-sm break-words selectable">{model.title}</span>
-            <MacNativeDownloadProgress
+            <LocalDownloadProgress
               progress={modelState.download}
               onCancel={() => {
                 void cancelModelDownload({ modelId: model.id })
@@ -262,7 +262,7 @@ export function MacNativeModelManager(props: {
       }
       case 'onDisk': {
         return (
-          <MacNativeModelRow
+          <LocalModelRow
             detail={null}
             isChecked={allowedModels.includes(modelState.model.id)}
             model={modelState.model}
@@ -278,7 +278,7 @@ export function MacNativeModelManager(props: {
     }
   }
 
-  function getCatalogModelState(params: { model: MacNativeCatalogModel }): CatalogModelState {
+  function getCatalogModelState(params: { model: LocalCatalogModel }): CatalogModelState {
     const { model } = params
     const onDiskModel = onDiskModels.find((candidateModel) => {
       return candidateModel.id === model.id
@@ -302,11 +302,11 @@ export function MacNativeModelManager(props: {
     return { state: 'notDownloaded' }
   }
 
-  function getCustomModelRow(params: { model: MacNativeModel }): React.JSX.Element {
+  function getCustomModelRow(params: { model: LocalModel }): React.JSX.Element {
     const { model } = params
 
     return (
-      <MacNativeModelRow
+      <LocalModelRow
         key={model.id}
         detail={model.repoId}
         isChecked={allowedModels.includes(model.id)}
@@ -321,7 +321,7 @@ export function MacNativeModelManager(props: {
     )
   }
 
-  function getCustomDownloadEntry(params: { download: MacNativeModelDownloadProgress }): React.JSX.Element {
+  function getCustomDownloadEntry(params: { download: LocalModelDownloadProgress }): React.JSX.Element {
     const { download } = params
 
     return (
@@ -331,7 +331,7 @@ export function MacNativeModelManager(props: {
           {download.state === 'error' && getRetryButton({ modelId: download.modelId })}
         </div>
         {isDownloadActive({ state: download.state }) && (
-          <MacNativeDownloadProgress
+          <LocalDownloadProgress
             progress={download}
             onCancel={() => {
               void cancelModelDownload({ modelId: download.modelId })
@@ -366,13 +366,13 @@ export function MacNativeModelManager(props: {
     )
   }
 
-  function getReportedDownloadMessage(params: { download: MacNativeModelDownloadProgress }): string {
+  function getReportedDownloadMessage(params: { download: LocalModelDownloadProgress }): string {
     const { download } = params
 
     return ipcError.getMessage({ error: download.errorMessage ?? 'The download failed.' })
   }
 
-  async function startCatalogDownload(params: { model: MacNativeCatalogModel }): Promise<void> {
+  async function startCatalogDownload(params: { model: LocalCatalogModel }): Promise<void> {
     const { model } = params
     setActionError(null)
     setDownloadStartError(null)

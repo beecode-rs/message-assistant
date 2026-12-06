@@ -1,4 +1,4 @@
-// Supplements: no mac-native-engine-service.contract.yaml exists on purpose. MacNativeEngineService
+// Supplements: no local-engine-service.contract.yaml exists on purpose. LocalEngineService
 // imports `electron` transitively and serializes its engine switches through promises and timers,
 // which contract yaml cannot order. Covered here with the boundaries mocked: LlamaCppServer (a fake
 // per instance, holding the `start` and `stop` calls and the unexpected-exit callback it is built
@@ -26,10 +26,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
-import { MacNativeEngineStoppedError } from '#src/main/business/service/mac-native-engine-stopped-error'
-import { MacNativeEngineService } from '#src/main/business/service/mac-native-engine-service'
+import { LocalEngineStoppedError } from '#src/main/business/service/local-engine-stopped-error'
+import { LocalEngineService } from '#src/main/business/service/local-engine-service'
 import { CONTEXT_TOKENS_DEFAULT } from '#src/shared/llm/llm-defaults'
-import type { MacNativeEngineStatus } from '#src/shared/types'
+import type { LocalEngineStatus } from '#src/shared/types'
 
 type FakeServer = {
   getAuthHeaders: () => Headers
@@ -169,7 +169,7 @@ const request = (
     signal?: AbortSignal
     timeoutMs?: number
   } = {},
-): Parameters<MacNativeEngineService['complete']>[0] => {
+): Parameters<LocalEngineService['complete']>[0] => {
   return {
     contextTokens: params.contextTokens ?? CONTEXT_TOKENS_DEFAULT,
     idleUnloadSeconds: params.idleUnloadSeconds ?? 30,
@@ -182,9 +182,9 @@ const request = (
   }
 }
 
-const recordStatus = (service: MacNativeEngineService): MacNativeEngineStatus[] => {
-  const statuses: MacNativeEngineStatus[] = []
-  service.events.on('status', (status: MacNativeEngineStatus) => {
+const recordStatus = (service: LocalEngineService): LocalEngineStatus[] => {
+  const statuses: LocalEngineStatus[] = []
+  service.events.on('status', (status: LocalEngineStatus) => {
     statuses.push(status)
   })
 
@@ -294,7 +294,7 @@ beforeEach(() => {
   mocks.serverStop.mockResolvedValue(undefined)
   mocks.postJson.mockResolvedValue(answer())
   mocks.servers.length = 0
-  mocks.userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'message-assistant-mac-native-engine-'))
+  mocks.userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'message-assistant-local-engine-'))
   vi.useFakeTimers({ toFake: ['Date', 'clearTimeout', 'setTimeout'] })
 })
 
@@ -303,10 +303,10 @@ afterEach(() => {
   fs.rmSync(mocks.userDataPath, { force: true, recursive: true })
 })
 
-describe('MacNativeEngineService.complete', () => {
+describe('LocalEngineService.complete', () => {
   it('loads the model on first use, on a free port, and posts the prompt to the engine with the engine key', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
 
     await expect(service.complete(request())).resolves.toBe('An answer.')
@@ -347,12 +347,12 @@ describe('MacNativeEngineService.complete', () => {
     installModel('alpha')
     mocks.postJson.mockResolvedValue(completion({ content: null, finishReason: 'stop' }))
 
-    await expect(new MacNativeEngineService().complete(request())).resolves.toBe('')
+    await expect(new LocalEngineService().complete(request())).resolves.toBe('')
   })
 
   it('reuses the warm engine for the next request instead of loading it again', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
     await service.complete(request())
 
@@ -368,7 +368,7 @@ describe('MacNativeEngineService.complete', () => {
   it('stops the previous engine when another model is requested', async () => {
     installModel('alpha')
     installModel('beta')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
     await service.complete(request({ modelId: 'alpha' }))
 
@@ -387,7 +387,7 @@ describe('MacNativeEngineService.complete', () => {
   it('lets a request in flight finish before it switches to another model, and neither fails', async () => {
     installModel('alpha')
     installModel('beta')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const held = holdPostJson()
 
     const onAlpha = service.complete(request({ modelId: 'alpha' }))
@@ -419,7 +419,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('restarts the warm engine when the thinking switch changes for the same model', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request())
 
     await expect(service.complete(request({ isThinkingEnabled: true }))).resolves.toBe('An answer.')
@@ -432,7 +432,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('reuses the warm engine while the thinking switch stays the same', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request({ isThinkingEnabled: true }))
 
     await expect(service.complete(request({ isThinkingEnabled: true }))).resolves.toBe('An answer.')
@@ -444,7 +444,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('lets a request in flight finish before it restarts the engine for a changed thinking switch, and neither fails', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const held = holdPostJson()
 
     const onThinkingOff = service.complete(request())
@@ -472,7 +472,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('starts the engine with the context length of the request, and restarts it when that changes', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request({ contextTokens: 4096 }))
 
     await expect(service.complete(request({ contextTokens: 32768 }))).resolves.toBe('An answer.')
@@ -485,7 +485,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('reuses the warm engine while the context length stays the same', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request({ contextTokens: 32768 }))
 
     await expect(service.complete(request({ contextTokens: 32768 }))).resolves.toBe('An answer.')
@@ -497,7 +497,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('lets a request in flight finish before it restarts the engine for a changed context length, and neither fails', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const held = holdPostJson()
 
     const onSmallContext = service.complete(request({ contextTokens: 4096 }))
@@ -526,7 +526,7 @@ describe('MacNativeEngineService.complete', () => {
   it('rejects a waiting request when its own signal aborts, and leaves the request in flight alone', async () => {
     installModel('alpha')
     installModel('beta')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const held = holdPostJson()
     const controller = new AbortController()
 
@@ -546,7 +546,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('does not make a request wait when its model is the one already in flight', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const releases: Array<(value: unknown) => void> = []
     mocks.postJson.mockImplementation(() => {
       return new Promise((resolve) => {
@@ -571,7 +571,7 @@ describe('MacNativeEngineService.complete', () => {
   it('forgets the abort listener of a waiting request once that request gets its turn', async () => {
     installModel('alpha')
     installModel('beta')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const controller = new AbortController()
     // this HTTP client holds every request without listening to any signal, so the only abort
     // listener on the signal of the waiting request is the one the service adds
@@ -605,7 +605,7 @@ describe('MacNativeEngineService.complete', () => {
     async ({ reason, expected }) => {
       installModel('alpha')
       installModel('beta')
-      const service = new MacNativeEngineService()
+      const service = new LocalEngineService()
       const held = holdPostJson()
       const controller = new AbortController()
 
@@ -643,7 +643,7 @@ describe('MacNativeEngineService.complete', () => {
   ])('rejects an answer the model $name, and keeps the engine warm', async ({ finishReason, message }) => {
     installModel('alpha')
     mocks.postJson.mockResolvedValue(completion({ content: '{"correctedText":"Hel', finishReason }))
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
 
     await expect(service.complete(request())).rejects.toThrow(message)
 
@@ -655,19 +655,17 @@ describe('MacNativeEngineService.complete', () => {
     installModel('alpha')
     mocks.postJson.mockResolvedValue({ choices: [] })
 
-    await expect(new MacNativeEngineService().complete(request())).rejects.toThrow(
-      'The local model returned no answer.',
-    )
+    await expect(new LocalEngineService().complete(request())).rejects.toThrow('The local model returned no answer.')
   })
 
-  it('rejects, before touching the engine, a model that is not on this Mac', async () => {
-    const service = new MacNativeEngineService()
+  it('rejects, before touching the engine, a model that is not on this computer', async () => {
+    const service = new LocalEngineService()
 
     await expect(service.complete(request())).rejects.toThrow(
-      'Local model "alpha" is not on this Mac. Download it again under Settings → General → Providers.',
+      'Local model "alpha" is not on this computer. Download it again under Settings → General → Providers.',
     )
     await expect(service.verifyModel({ modelId: 'alpha' })).rejects.toThrow(
-      'Local model "alpha" is not on this Mac. Download it again under Settings → General → Providers.',
+      'Local model "alpha" is not on this computer. Download it again under Settings → General → Providers.',
     )
     expect(mocks.serverStart).not.toHaveBeenCalled()
   })
@@ -677,7 +675,7 @@ describe('MacNativeEngineService.complete', () => {
     const controller = new AbortController()
     controller.abort()
 
-    const pending = new MacNativeEngineService().complete(request({ signal: controller.signal }))
+    const pending = new LocalEngineService().complete(request({ signal: controller.signal }))
 
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
     expect(mocks.serverStart).not.toHaveBeenCalled()
@@ -687,7 +685,7 @@ describe('MacNativeEngineService.complete', () => {
   it('stops the half-started engine and leaves nothing loaded when the model does not load', async () => {
     installModel('alpha')
     mocks.serverStart.mockRejectedValue(new Error('The local model did not finish loading within 180 seconds.'))
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
 
     await expect(service.complete(request())).rejects.toThrow(
@@ -701,7 +699,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('keeps the engine when the caller cancels a request: only that request fails', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
     const controller = new AbortController()
     abortablePostJson()
@@ -718,7 +716,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('keeps the engine another request is using when a request is cancelled', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const releases = holdEachPostJson()
     const controller = new AbortController()
 
@@ -739,7 +737,7 @@ describe('MacNativeEngineService.complete', () => {
   it('hands the engine to the request queued behind a cancelled load, instead of stopping it', async () => {
     installModel('alpha')
     const held = holdServerStart()
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const releases = holdEachPostJson()
     const controller = new AbortController()
 
@@ -763,7 +761,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('stops the engine when a request runs into its timeout', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
     // the HTTP client gives up once the timeout of the request has passed
     mocks.postJson.mockImplementation(({ timeoutMs }) => {
@@ -794,7 +792,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('keeps the engine another request is using when a request runs into its timeout', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const releases: Array<() => void> = []
     let callCount = 0
     mocks.postJson.mockImplementation(({ timeoutMs }) => {
@@ -840,7 +838,7 @@ describe('MacNativeEngineService.complete', () => {
 
   it('forgets an engine that dies on its own, reports idle and loads a fresh one on the next request', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
     await service.complete(request())
 
@@ -860,7 +858,7 @@ describe('MacNativeEngineService.complete', () => {
   it('lets two requests for the same model share one load', async () => {
     installModel('alpha')
     const held = holdServerStart()
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
 
     const first = service.complete(request())
     const second = service.complete(request())
@@ -880,7 +878,7 @@ describe('MacNativeEngineService.complete', () => {
     installModel('alpha')
     installModel('beta')
     const held = holdServerStart()
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
 
     const onAlpha = service.complete(request({ modelId: 'alpha' }))
     const onBeta = service.complete(request({ modelId: 'beta' }))
@@ -904,10 +902,10 @@ describe('MacNativeEngineService.complete', () => {
   })
 })
 
-describe('MacNativeEngineService idle unload', () => {
+describe('LocalEngineService idle unload', () => {
   it('unloads the engine once the configured idle time has passed', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
     await service.complete(request({ idleUnloadSeconds: 30 }))
 
@@ -926,7 +924,7 @@ describe('MacNativeEngineService idle unload', () => {
 
   it('goes by the idle time of the latest request', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request({ idleUnloadSeconds: 300 }))
     await service.complete(request({ idleUnloadSeconds: 20 }))
 
@@ -938,7 +936,7 @@ describe('MacNativeEngineService idle unload', () => {
 
   it('restarts the idle clock when another request comes in before it runs out', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request({ idleUnloadSeconds: 30 }))
     await vi.advanceTimersByTimeAsync(20000)
     await service.complete(request({ idleUnloadSeconds: 30 }))
@@ -957,7 +955,7 @@ describe('MacNativeEngineService idle unload', () => {
 
   it('holds the unload back while a request is in flight, and starts the clock anew once it ends', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request({ idleUnloadSeconds: 30 }))
     await vi.advanceTimersByTimeAsync(20000)
     const held = holdPostJson()
@@ -980,10 +978,10 @@ describe('MacNativeEngineService idle unload', () => {
   })
 })
 
-describe('MacNativeEngineService.stop', () => {
+describe('LocalEngineService.stop', () => {
   it('unloads a loaded engine, and repeating the stop changes nothing', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
     await service.complete(request())
 
@@ -999,7 +997,7 @@ describe('MacNativeEngineService.stop', () => {
   it('cancels the load of a request in progress, which then fails and leaves nothing loaded', async () => {
     installModel('alpha')
     const held = holdServerStart()
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
 
     const pending = service.complete(request())
@@ -1022,7 +1020,7 @@ describe('MacNativeEngineService.stop', () => {
 
   it('lets a request that comes in after a stop load the engine again', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request())
     await service.stop()
 
@@ -1035,7 +1033,7 @@ describe('MacNativeEngineService.stop', () => {
   it('cancels a verification load: stop() returns at once and the verification fails with the stopped error', async () => {
     installModel('alpha')
     const held = holdServerStart()
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
 
     const verifying = service.verifyModel({ modelId: 'alpha' })
@@ -1053,7 +1051,7 @@ describe('MacNativeEngineService.stop', () => {
     held.rejectAll(new Error(mocks.stoppedBeforeLoad))
     await expect(verifying).rejects.toMatchObject({
       message: 'The local LLM engine was stopped.',
-      name: 'MacNativeEngineStoppedError',
+      name: 'LocalEngineStoppedError',
     })
     await stopping
 
@@ -1066,7 +1064,7 @@ describe('MacNativeEngineService.stop', () => {
   it('does not let a request that queued ahead of a stop start a load once its turn comes', async () => {
     installModel('alpha')
     const held = holdServerStart()
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
 
     const verifying = service.verifyModel({ modelId: 'alpha' })
     await waitFor({
@@ -1078,7 +1076,7 @@ describe('MacNativeEngineService.stop', () => {
     const stopping = service.stop()
 
     held.rejectAll(new Error(mocks.stoppedBeforeLoad))
-    await expect(verifying).rejects.toMatchObject({ name: 'MacNativeEngineStoppedError' })
+    await expect(verifying).rejects.toMatchObject({ name: 'LocalEngineStoppedError' })
     await expect(completing).rejects.toThrow(mocks.stoppedBeforeLoad)
     await stopping
 
@@ -1090,7 +1088,7 @@ describe('MacNativeEngineService.stop', () => {
   it('lets a request that waited for a request in flight load its model once the stop is over', async () => {
     installModel('alpha')
     installModel('beta')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const releases = holdEachPostJson()
 
     const onAlpha = service.complete(request({ modelId: 'alpha' }))
@@ -1116,10 +1114,10 @@ describe('MacNativeEngineService.stop', () => {
   })
 })
 
-describe('MacNativeEngineService.verifyModel', () => {
+describe('LocalEngineService.verifyModel', () => {
   it('loads a model to verify it, posts nothing to it and stops the engine afterwards', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
 
     await expect(service.verifyModel({ modelId: 'alpha' })).resolves.toBeUndefined()
@@ -1139,7 +1137,7 @@ describe('MacNativeEngineService.verifyModel', () => {
 
   it('verifies on the warm engine without loading it again, then stops it', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request({ idleUnloadSeconds: 300 }))
     expect(service.getStatus()).toEqual({ isActive: true, modelId: 'alpha' })
 
@@ -1152,7 +1150,7 @@ describe('MacNativeEngineService.verifyModel', () => {
 
   it('verifies on the warm engine that runs with thinking on, without loading it again, then stops it', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request({ idleUnloadSeconds: 300, isThinkingEnabled: true }))
 
     await service.verifyModel({ modelId: 'alpha' })
@@ -1164,7 +1162,7 @@ describe('MacNativeEngineService.verifyModel', () => {
 
   it('verifies with the context length of the warm engine, without loading it again, then stops it', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request({ contextTokens: 32768, idleUnloadSeconds: 300 }))
 
     await service.verifyModel({ modelId: 'alpha' })
@@ -1176,7 +1174,7 @@ describe('MacNativeEngineService.verifyModel', () => {
 
   it('waits for a request in flight instead of interrupting it, and neither fails', async () => {
     installModel('alpha')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const statuses = recordStatus(service)
     const held = holdPostJson()
 
@@ -1204,7 +1202,7 @@ describe('MacNativeEngineService.verifyModel', () => {
   it('verifies another model only once the request in flight has finished', async () => {
     installModel('alpha')
     installModel('beta')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     const held = holdPostJson()
 
     const completing = service.complete(request({ modelId: 'alpha' }))
@@ -1228,7 +1226,7 @@ describe('MacNativeEngineService.verifyModel', () => {
   it('makes a request wait for a running verification, and neither fails', async () => {
     installModel('alpha')
     const held = holdServerStart()
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
 
     const verifying = service.verifyModel({ modelId: 'alpha' })
     await waitFor({
@@ -1256,7 +1254,7 @@ describe('MacNativeEngineService.verifyModel', () => {
   it('does not let a failed verification fail the request waiting behind it', async () => {
     installModel('alpha')
     const held = holdServerStart()
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
 
     const verifying = service.verifyModel({ modelId: 'alpha' })
     await waitFor({
@@ -1277,7 +1275,7 @@ describe('MacNativeEngineService.verifyModel', () => {
   it('is not cut short by the idle timer of an earlier request', async () => {
     installModel('alpha')
     installModel('beta')
-    const service = new MacNativeEngineService()
+    const service = new LocalEngineService()
     await service.complete(request({ idleUnloadSeconds: 30 }))
     const held = holdServerStart()
 

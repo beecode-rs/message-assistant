@@ -5,9 +5,9 @@ import {
   CONTEXT_TOKENS_DEFAULT,
   CONTEXT_TOKENS_MAX,
   CONTEXT_TOKENS_MIN,
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
+  LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT,
+  LOCAL_IDLE_UNLOAD_SECONDS_MAX,
+  LOCAL_IDLE_UNLOAD_SECONDS_MIN,
   OLLAMA_DEFAULT_BASE_URL,
   Z_AI_CODING_PLAN_BASE_URL,
   Z_AI_DEFAULT_BASE_URL,
@@ -101,10 +101,10 @@ export class LlmProviderUtil {
     })
   }
 
-  listProviderKinds(params: { isMacNativeSupported?: boolean } = {}): LlmProviderKind[] {
-    const { isMacNativeSupported } = params
-    if (isMacNativeSupported) {
-      return [LlmProviderKind.ANTHROPIC, LlmProviderKind.MAC_NATIVE, LlmProviderKind.OLLAMA, LlmProviderKind.Z_AI]
+  listProviderKinds(params: { isLocalSupported?: boolean } = {}): LlmProviderKind[] {
+    const { isLocalSupported } = params
+    if (isLocalSupported) {
+      return [LlmProviderKind.ANTHROPIC, LlmProviderKind.LOCAL, LlmProviderKind.OLLAMA, LlmProviderKind.Z_AI]
     }
 
     return [LlmProviderKind.ANTHROPIC, LlmProviderKind.OLLAMA, LlmProviderKind.Z_AI]
@@ -117,8 +117,8 @@ export class LlmProviderUtil {
       case LlmProviderKind.ANTHROPIC: {
         return 'Anthropic'
       }
-      case LlmProviderKind.MAC_NATIVE: {
-        return 'Mac native'
+      case LlmProviderKind.LOCAL: {
+        return 'Local'
       }
       case LlmProviderKind.OLLAMA: {
         return 'Ollama'
@@ -139,7 +139,7 @@ export class LlmProviderUtil {
       case LlmProviderKind.ANTHROPIC: {
         return 'Anthropic answers without thinking; this app never asks it to think.'
       }
-      case LlmProviderKind.MAC_NATIVE: {
+      case LlmProviderKind.LOCAL: {
         return 'Off tells the local engine to skip the thinking of the model, which is faster. On lets the model think. The model is reloaded when this changes.'
       }
       case LlmProviderKind.OLLAMA: {
@@ -161,7 +161,7 @@ export class LlmProviderUtil {
       case LlmProviderKind.ANTHROPIC: {
         return ANTHROPIC_DEFAULT_BASE_URL
       }
-      case LlmProviderKind.MAC_NATIVE: {
+      case LlmProviderKind.LOCAL: {
         return ''
       }
       case LlmProviderKind.OLLAMA: {
@@ -182,7 +182,7 @@ export class LlmProviderUtil {
 
     switch (kind) {
       case LlmProviderKind.ANTHROPIC:
-      case LlmProviderKind.MAC_NATIVE:
+      case LlmProviderKind.LOCAL:
       case LlmProviderKind.OLLAMA: {
         return [{ baseUrl: defaultBaseUrl, endpoint: LlmProviderEndpoint.DEFAULT, label: 'Default' }]
       }
@@ -229,7 +229,7 @@ export class LlmProviderUtil {
       case LlmProviderKind.Z_AI: {
         return true
       }
-      case LlmProviderKind.MAC_NATIVE:
+      case LlmProviderKind.LOCAL:
       case LlmProviderKind.OLLAMA: {
         return false
       }
@@ -247,7 +247,7 @@ export class LlmProviderUtil {
       case LlmProviderKind.Z_AI: {
         return false
       }
-      case LlmProviderKind.MAC_NATIVE:
+      case LlmProviderKind.LOCAL:
       case LlmProviderKind.OLLAMA: {
         return true
       }
@@ -266,7 +266,7 @@ export class LlmProviderUtil {
       case LlmProviderKind.Z_AI: {
         return false
       }
-      case LlmProviderKind.MAC_NATIVE: {
+      case LlmProviderKind.LOCAL: {
         return true
       }
       default: {
@@ -282,7 +282,7 @@ export class LlmProviderUtil {
       case LlmProviderKind.ANTHROPIC: {
         return false
       }
-      case LlmProviderKind.MAC_NATIVE:
+      case LlmProviderKind.LOCAL:
       case LlmProviderKind.OLLAMA:
       case LlmProviderKind.Z_AI: {
         return true
@@ -296,16 +296,16 @@ export class LlmProviderUtil {
   resolveIdleUnloadSeconds(params: { provider: LlmProviderSettings }): number {
     const { provider } = params
 
-    return provider.macNative?.idleUnloadSeconds ?? MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT
+    return provider.local?.idleUnloadSeconds ?? LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT
   }
 
   clampIdleUnloadSeconds(params: { seconds: number }): number {
     const { seconds } = params
-    if (seconds < MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN) {
-      return MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN
+    if (seconds < LOCAL_IDLE_UNLOAD_SECONDS_MIN) {
+      return LOCAL_IDLE_UNLOAD_SECONDS_MIN
     }
-    if (seconds > MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX) {
-      return MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX
+    if (seconds > LOCAL_IDLE_UNLOAD_SECONDS_MAX) {
+      return LOCAL_IDLE_UNLOAD_SECONDS_MAX
     }
 
     return seconds
@@ -315,9 +315,7 @@ export class LlmProviderUtil {
     const { seconds } = params
 
     return (
-      Number.isInteger(seconds) &&
-      seconds >= MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN &&
-      seconds <= MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX
+      Number.isInteger(seconds) && seconds >= LOCAL_IDLE_UNLOAD_SECONDS_MIN && seconds <= LOCAL_IDLE_UNLOAD_SECONDS_MAX
     )
   }
 
@@ -329,7 +327,7 @@ export class LlmProviderUtil {
 
     return {
       ...provider,
-      macNative: { contextTokens: this.resolveContextTokens({ provider }), idleUnloadSeconds },
+      local: { contextTokens: this.resolveContextTokens({ provider }), idleUnloadSeconds },
     }
   }
 
@@ -347,8 +345,8 @@ export class LlmProviderUtil {
       case LlmProviderKind.Z_AI: {
         return CONTEXT_TOKENS_DEFAULT
       }
-      case LlmProviderKind.MAC_NATIVE: {
-        return provider.macNative?.contextTokens ?? CONTEXT_TOKENS_DEFAULT
+      case LlmProviderKind.LOCAL: {
+        return provider.local?.contextTokens ?? CONTEXT_TOKENS_DEFAULT
       }
       case LlmProviderKind.OLLAMA: {
         return provider.ollama?.contextTokens ?? CONTEXT_TOKENS_DEFAULT
@@ -385,10 +383,10 @@ export class LlmProviderUtil {
       case LlmProviderKind.Z_AI: {
         return provider
       }
-      case LlmProviderKind.MAC_NATIVE: {
+      case LlmProviderKind.LOCAL: {
         return {
           ...provider,
-          macNative: { contextTokens, idleUnloadSeconds: this.resolveIdleUnloadSeconds({ provider }) },
+          local: { contextTokens, idleUnloadSeconds: this.resolveIdleUnloadSeconds({ provider }) },
         }
       }
       case LlmProviderKind.OLLAMA: {

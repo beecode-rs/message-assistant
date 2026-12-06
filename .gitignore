@@ -19,5 +19,5 @@ dist-electron/
 graphify-out
 .history
 
-# llama.cpp engine for the Mac native LLM provider (downloaded by postinstall)
+# llama.cpp engine for the Local LLM provider (downloaded by postinstall)
 build/llama-cpp/

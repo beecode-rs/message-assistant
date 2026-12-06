@@ -5,7 +5,7 @@
 // API URL row of a Z.ai provider offers Standard API, Coding Plan and Custom and shows the URL
 // field only for Custom, the stored base URL decides which option is selected, and a kind with a
 // single endpoint keeps the plain URL field; the context length row is offered to the local
-// kinds, Ollama and Mac native, showing the stored value or the default; the thinking row is
+// kinds, Ollama and Local, showing the stored value or the default; the thinking row is
 // offered to every kind but Anthropic, shows the stored switch and reports a change back on the
 // provider; the rows stay hidden until the toggle in the card header is clicked and hide again on
 // the next click, its

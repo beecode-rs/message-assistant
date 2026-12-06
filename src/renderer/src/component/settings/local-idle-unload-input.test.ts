@@ -1,6 +1,6 @@
-// Supplements: no mac-native-idle-unload-input.contract.yaml exists on purpose:
-// MacNativeIdleUnloadInput is a React component, which contract yaml cannot render. Covered here
-// through server rendering the way mac-native-model-manager.test.ts does it: the repository has no
+// Supplements: no local-idle-unload-input.contract.yaml exists on purpose:
+// LocalIdleUnloadInput is a React component, which contract yaml cannot render. Covered here
+// through server rendering the way local-model-manager.test.ts does it: the repository has no
 // DOM test environment, so ReactSsrHarness captures the element tree the component returns, keeps
 // its state between renders and lets a test call the handlers it finds in that tree. Handlers are
 // read again from every fresh render, because each render creates its own ones. Covered: what the
@@ -17,11 +17,11 @@ import {
   type RenderedElement,
   renderedTreeUtil,
 } from '#src/renderer/src/component/settings/__tests__/rendered-tree-util'
-import { MacNativeIdleUnloadInput } from '#src/renderer/src/component/settings/mac-native-idle-unload-input'
+import { LocalIdleUnloadInput } from '#src/renderer/src/component/settings/local-idle-unload-input'
 import {
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
+  LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT,
+  LOCAL_IDLE_UNLOAD_SECONDS_MAX,
+  LOCAL_IDLE_UNLOAD_SECONDS_MIN,
 } from '#src/shared/llm/llm-defaults'
 
 vi.mock('react', async (importOriginal) => {
@@ -44,13 +44,13 @@ type ComponentProps = { onChangeSeconds: (seconds: number) => void; valueSeconds
 const onChangeSecondsMock = vi.fn()
 
 const rangeExplanation = `The idle time must be a whole number from ${String(
-  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
-)} to ${String(MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX)} seconds. It was not saved.`
+  LOCAL_IDLE_UNLOAD_SECONDS_MIN,
+)} to ${String(LOCAL_IDLE_UNLOAD_SECONDS_MAX)} seconds. It was not saved.`
 
 const renderInput = (overrides: Partial<ComponentProps> = {}): RenderedView => {
   return reactSsrHarnessSingleton().render({
-    component: MacNativeIdleUnloadInput,
-    props: { onChangeSeconds: onChangeSecondsMock, valueSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT, ...overrides },
+    component: LocalIdleUnloadInput,
+    props: { onChangeSeconds: onChangeSecondsMock, valueSeconds: LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT, ...overrides },
   })
 }
 
@@ -76,7 +76,7 @@ beforeEach(() => {
   onChangeSecondsMock.mockReset()
 })
 
-describe('MacNativeIdleUnloadInput', () => {
+describe('LocalIdleUnloadInput', () => {
   it('shows the stored value inside the bounds of the setting, without a complaint', () => {
     const view = renderInput()
 
@@ -85,10 +85,10 @@ describe('MacNativeIdleUnloadInput', () => {
       'The model is loaded on first use and removed from memory after this many seconds without requests.',
     )
     expect(view.html).toContain('aria-label="Provider idle unload"')
-    expect(view.html).toContain(`min="${String(MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN)}"`)
-    expect(view.html).toContain(`max="${String(MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX)}"`)
+    expect(view.html).toContain(`min="${String(LOCAL_IDLE_UNLOAD_SECONDS_MIN)}"`)
+    expect(view.html).toContain(`max="${String(LOCAL_IDLE_UNLOAD_SECONDS_MAX)}"`)
     expect(view.html).toContain('step="1"')
-    expect(view.html).toContain(`value="${String(MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT)}"`)
+    expect(view.html).toContain(`value="${String(LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT)}"`)
     expect(view.html).toContain('aria-invalid="false"')
     expect(getExplanation(view)).toBeUndefined()
   })
@@ -123,7 +123,7 @@ describe('MacNativeIdleUnloadInput', () => {
       expect(onChangeSecondsMock).not.toHaveBeenCalled()
       expect(getExplanation(view)).toBe(rangeExplanation)
       expect(view.html).toContain('aria-invalid="true"')
-      expect(getInput(view).props.value).toBe(String(MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT))
+      expect(getInput(view).props.value).toBe(String(LOCAL_IDLE_UNLOAD_SECONDS_DEFAULT))
     },
   )
 

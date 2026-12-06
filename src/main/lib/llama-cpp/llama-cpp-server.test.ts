@@ -97,7 +97,7 @@ const ENGINE_STOP_TIMEOUT_MS = 5000
 
 const HEALTH_POLL_MS = 250
 
-const MODEL_FILE_PATH = '/Users/me/Library/Application Support/message-assistant-mac-native/model/alpha/model.gguf'
+const MODEL_FILE_PATH = '/Users/me/Library/Application Support/message-assistant-local/model/alpha/model.gguf'
 
 const PORT = 8080
 

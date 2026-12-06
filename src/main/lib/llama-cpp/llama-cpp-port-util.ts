@@ -31,7 +31,7 @@ export class LlamaCppPortUtil {
 
     return new Promise((resolve, reject) => {
       server.once('error', reject)
-      server.listen(0, constant().macNativeLlm.host, () => {
+      server.listen(0, constant().localLlm.host, () => {
         const address = server.address()
         if (address === null || typeof address === 'string') {
           reject(new Error('The local port check returned no port.'))
