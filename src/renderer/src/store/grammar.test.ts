@@ -34,6 +34,7 @@ const { GrammarCheckState } = await import('#src/shared/types')
 
 const baseResult: GrammarCheckResult = {
   correctedText: 'This is the corrected text.',
+  generationDurationMs: 0,
   issues: [{ explanation: '', isIgnored: false, location: 8, original: 'teh', suggestion: 'the' }],
   langCode: 'en',
   model: 'Cloud/test-model',

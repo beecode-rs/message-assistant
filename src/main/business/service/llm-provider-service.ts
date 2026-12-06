@@ -46,6 +46,8 @@ export class LlmProviderService {
       apiKey: provider.apiKey,
       baseUrl: provider.baseUrl,
       contextTokens: this._llmProviderUtil.resolveContextTokens({ provider }),
+      idleUnloadSeconds: this._llmProviderUtil.resolveIdleUnloadSeconds({ provider }),
+      isThinkingEnabled: this._llmProviderUtil.isThinkingEnabled({ provider }),
       kind: provider.kind,
       providerName: provider.name,
     })

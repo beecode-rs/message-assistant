@@ -1,0 +1,284 @@
+subject: HuggingFaceRepoUtil
+module: ./hugging-face-repo-util.ts
+subjectType: class
+constructor:
+  terms:
+    # a fresh util holds nothing but its fixed patterns
+    - params: []
+      result:
+        _fileNameTokenSeparatorRegex: {}
+        _filePathRegex: {}
+        _ggufExtension: .gguf
+        _huggingFaceHostRegex: {}
+        _projectorToken: mmproj
+        _queryOrHashRegex: {}
+        _repoIdRegex: {}
+methods:
+  parseInput:
+    terms:
+      # a bare repository id, with and without surrounding whitespace
+      - constructorParams: []
+        params:
+          - input: owner/repo
+        result: { filePath: null, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: '  owner/repo  '
+        result: { filePath: null, repoId: owner/repo }
+      # letters keep their case and dots, dashes and underscores survive in both parts
+      - constructorParams: []
+        params:
+          - input: Qwen_Qwen2.5-7B-Instruct/GGUF_v2
+        result: { filePath: null, repoId: Qwen_Qwen2.5-7B-Instruct/GGUF_v2 }
+      # a repository URL in its plain forms: https, http, a www. prefix and a trailing slash
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo'
+        result: { filePath: null, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'http://huggingface.co/owner/repo'
+        result: { filePath: null, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'https://www.huggingface.co/owner/repo'
+        result: { filePath: null, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/'
+        result: { filePath: null, repoId: owner/repo }
+      # a link to the file browser names the repository only, whatever revision it shows
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/tree/main'
+        result: { filePath: null, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/tree/main/'
+        result: { filePath: null, repoId: owner/repo }
+      # a link to a single file, top-level or nested, through the blob or the resolve view
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/blob/main/model.gguf'
+        result: { filePath: model.gguf, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/blob/main/sub/model.gguf'
+        result: { filePath: sub/model.gguf, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/resolve/main/model.gguf'
+        result: { filePath: model.gguf, repoId: owner/repo }
+      # a percent-encoded file name is decoded
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/blob/main/my%20model.gguf'
+        result: { filePath: 'my model.gguf', repoId: owner/repo }
+      # so is a file name outside ASCII, or an encoded percent sign
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/blob/main/%E6%A8%A1%E5%9E%8B.gguf'
+        result: { filePath: 模型.gguf, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/blob/main/100%25.gguf'
+        result: { filePath: '100%.gguf', repoId: owner/repo }
+      # oops: a file name with broken percent-encoding names the repository only, instead of failing
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/blob/main/100%.gguf'
+        result: { filePath: null, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/resolve/main/%zz.gguf'
+        result: { filePath: null, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/blob/main/sub/a%E0%A4%A.gguf'
+        result: { filePath: null, repoId: owner/repo }
+      # a query string or a hash is ignored
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo?search=gguf'
+        result: { filePath: null, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo#featured'
+        result: { filePath: null, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner/repo/blob/main/model.gguf?download=true'
+        result: { filePath: model.gguf, repoId: owner/repo }
+      - constructorParams: []
+        params:
+          - input: 'owner/repo?x=1'
+        result: { filePath: null, repoId: owner/repo }
+      # oops: nothing that names a repository
+      - constructorParams: []
+        params:
+          - input: ''
+        result: !undefined
+      - constructorParams: []
+        params:
+          - input: '   '
+        result: !undefined
+      - constructorParams: []
+        params:
+          - input: owner
+        result: !undefined
+      - constructorParams: []
+        params:
+          - input: owner/repo/extra
+        result: !undefined
+      - constructorParams: []
+        params:
+          - input: /owner/repo
+        result: !undefined
+      - constructorParams: []
+        params:
+          - input: 'owner/'
+        result: !undefined
+      - constructorParams: []
+        params:
+          - input: -owner/repo
+        result: !undefined
+      - constructorParams: []
+        params:
+          - input: 'owner/re po'
+        result: !undefined
+      - constructorParams: []
+        params:
+          - input: 'https://example.com/owner/repo'
+        result: !undefined
+      - constructorParams: []
+        params:
+          - input: 'https://huggingface.co/owner'
+        result: !undefined
+  buildModelId:
+    terms:
+      # the stem of a weight file: lower-cased, dots, dashes and underscores kept
+      - constructorParams: []
+        params: [{ name: 'model.Q4_K_M' }]
+        result: model.q4_k_m
+      - constructorParams: []
+        params: [{ name: 'Qwen2.5-7B-Instruct' }]
+        result: qwen2.5-7b-instruct
+      # every run of other characters becomes one dash, and leading and trailing dashes are cut
+      - constructorParams: []
+        params: [{ name: 'My Model' }]
+        result: my-model
+      - constructorParams: []
+        params: [{ name: 'a//b' }]
+        result: a-b
+      - constructorParams: []
+        params: [{ name: '--abc--' }]
+        result: abc
+      # underscores are kept, also at both ends
+      - constructorParams: []
+        params: [{ name: '___x___' }]
+        result: ___x___
+      # oops: a name without an ASCII letter or digit collapses to an empty id
+      - constructorParams: []
+        params: [{ name: 'ÄÖÜ' }]
+        result: ''
+      - constructorParams: []
+        params: [{ name: '' }]
+        result: ''
+  isProjectorFileName:
+    terms:
+      # "mmproj" as a whole name part, between dashes, underscores, dots or spaces, whatever its case
+      - constructorParams: []
+        params: [{ fileName: mmproj.gguf }]
+        result: true
+      - constructorParams: []
+        params: [{ fileName: mmproj-model-f16.gguf }]
+        result: true
+      - constructorParams: []
+        params: [{ fileName: model-mmproj.gguf }]
+        result: true
+      - constructorParams: []
+        params: [{ fileName: Gemma-4-E4B-it-MMPROJ.gguf }]
+        result: true
+      - constructorParams: []
+        params: [{ fileName: model_mmproj_f16.gguf }]
+        result: true
+      - constructorParams: []
+        params: [{ fileName: vision.mmproj.f16.gguf }]
+        result: true
+      - constructorParams: []
+        params: [{ fileName: 'my mmproj model.gguf' }]
+        result: true
+      # the extension plays no role
+      - constructorParams: []
+        params: [{ fileName: model-mmproj }]
+        result: true
+      - constructorParams: []
+        params: [{ fileName: model-mmproj.gguf.part }]
+        result: true
+      # oops: the letters of the token inside another name part do not make a projector
+      - constructorParams: []
+        params: [{ fileName: mmprojx.gguf }]
+        result: false
+      - constructorParams: []
+        params: [{ fileName: commmproj.gguf }]
+        result: false
+      - constructorParams: []
+        params: [{ fileName: mmprojmodel.gguf }]
+        result: false
+      - constructorParams: []
+        params: [{ fileName: model.gguf }]
+        result: false
+      - constructorParams: []
+        params: [{ fileName: README.md }]
+        result: false
+  listGgufWeightPaths:
+    terms:
+      - constructorParams: []
+        params: [{ paths: [] }]
+        result: []
+      # a repository without a GGUF file
+      - constructorParams: []
+        params: [{ paths: ['README.md', 'config.json'] }]
+        result: []
+      # top-level GGUF files of either letter case, in their given order
+      - constructorParams: []
+        params: [{ paths: ['README.md', 'b.gguf', 'a.gguf', 'MODEL-00001-of-00002.GGUF', 'notes.txt'] }]
+        result: ['b.gguf', 'a.gguf', 'MODEL-00001-of-00002.GGUF']
+      # the multimodal projector is left out: "mmproj" as a whole name part, wherever it stands and whatever its case
+      - constructorParams: []
+        params:
+          [{ paths: ['mmproj.gguf', 'MMPROJ-x.gguf', 'model-mmproj.gguf', 'gemma-4-E4B-it-mmproj.gguf'] }]
+        result: []
+      - constructorParams: []
+        params: [{ paths: ['model_mmproj_f16.gguf', 'vision.mmproj.f16.gguf', 'my mmproj model.gguf'] }]
+        result: []
+      # a GGUF file in a folder is not offered, whether it is a projector or not
+      - constructorParams: []
+        params: [{ paths: ['mmproj/model.gguf', 'sub/model.gguf'] }]
+        result: []
+      # a name that merely contains the letters of the projector token is kept
+      - constructorParams: []
+        params: [{ paths: ['mmprojx.gguf', 'commmproj.gguf', 'gemma-mmprojx.gguf'] }]
+        result: ['mmprojx.gguf', 'commmproj.gguf', 'gemma-mmprojx.gguf']
+  resolveFileStem:
+    terms:
+      # the GGUF extension is cut, whatever its letter case, and the folder is not part of the stem
+      - constructorParams: []
+        params: [{ filePath: 'model.gguf' }]
+        result: model
+      - constructorParams: []
+        params: [{ filePath: 'sub/dir/model.Q4_K_M.gguf' }]
+        result: model.Q4_K_M
+      - constructorParams: []
+        params: [{ filePath: 'MODEL.GGUF' }]
+        result: MODEL
+      # any other file keeps its name, extension included
+      - constructorParams: []
+        params: [{ filePath: 'README.md' }]
+        result: README.md
+      - constructorParams: []
+        params: [{ filePath: 'noext' }]
+        result: noext
+      - constructorParams: []
+        params: [{ filePath: 'model.gguf.bak' }]
+        result: model.gguf.bak

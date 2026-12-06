@@ -83,7 +83,13 @@ describe('AskStore question bookkeeping', () => {
     const store = useAskStore.getState()
     store.replaceStatus({ model: 'Local/llama3', question: 'Pushed question', state: AskState.CAPTURED })
     store.replaceStatus({
-      result: { answer: 'Answer.', langCode: 'en', model: 'Local/llama3', question: 'Pushed question' },
+      result: {
+        answer: 'Answer.',
+        generationDurationMs: 0,
+        langCode: 'en',
+        model: 'Local/llama3',
+        question: 'Pushed question',
+      },
       state: AskState.DONE,
     })
 
@@ -119,7 +125,13 @@ describe('AskStore.regenerate', () => {
 
   it('falls back to the model of the last result while answering when none is picked', async () => {
     useAskStore.setState({
-      result: { answer: 'Answer.', langCode: 'en', model: 'Local/llama3', question: 'Question?' },
+      result: {
+        answer: 'Answer.',
+        generationDurationMs: 0,
+        langCode: 'en',
+        model: 'Local/llama3',
+        question: 'Question?',
+      },
       status: { state: AskState.IDLE },
     })
 
@@ -135,7 +147,13 @@ describe('AskStore.regenerate', () => {
 })
 
 describe('AskStore.cancel', () => {
-  const answer: AskResult = { answer: 'Answer.', langCode: 'en', model: 'Local/llama3', question: 'Question?' }
+  const answer: AskResult = {
+    answer: 'Answer.',
+    generationDurationMs: 0,
+    langCode: 'en',
+    model: 'Local/llama3',
+    question: 'Question?',
+  }
 
   beforeEach(() => {
     cancelAskMock.mockReset()

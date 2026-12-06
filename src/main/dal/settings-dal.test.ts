@@ -4,9 +4,12 @@
 // and v4-era raw model ids) into one named provider whose models stay allowed, dropping of
 // legacy keys and of default models that point at nothing allowed, normalization of stored
 // providers (unusable entries dropped, missing fields filled, ids and names made unique, allow
-// lists cleaned, and the Ollama context length defaulted, clamped and dropped for other kinds),
-// default models kept only while they are on an allow list, and default models following a
-// provider rename. This is a Vitest fallback because contract yaml cannot express
+// lists cleaned, the context length of Ollama and Mac native providers and the Mac native idle
+// unload time defaulted when missing or unusable, clamped into range and dropped for other kinds,
+// and the thinking switch stored only for a kind that has one and only while it is on),
+// default models kept only while they are on an allow list, default models following a
+// provider rename, and the response time switch, which is off unless it is stored as on. This
+// is a Vitest fallback because contract yaml cannot express
 // it: settings-dal transitively imports `electron` (`#src/main/util/constants` reads
 // `app.isPackaged` during module evaluation), and contract mocks intercept unit calls, not
 // module-load property reads on an npm package. `vi.mock('electron')` is hoisted above the
@@ -21,12 +24,15 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { SettingsDal } from '#src/main/dal/settings-dal'
 import {
+  CONTEXT_TOKENS_DEFAULT,
+  CONTEXT_TOKENS_MAX,
+  CONTEXT_TOKENS_MIN,
   LLM_RESPONSE_TIMEOUT_DEFAULT_MS,
   LLM_RESPONSE_TIMEOUT_MAX_MS,
   LLM_RESPONSE_TIMEOUT_MIN_MS,
-  OLLAMA_CONTEXT_TOKENS_DEFAULT,
-  OLLAMA_CONTEXT_TOKENS_MAX,
-  OLLAMA_CONTEXT_TOKENS_MIN,
+  MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
+  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
 } from '#src/shared/llm/llm-defaults'
 import { type LlmProviderSettings, LlmProviderKind, type Settings } from '#src/shared/types'
 
@@ -46,7 +52,7 @@ const ollamaProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProvid
     id: 'p-ollama',
     kind: LlmProviderKind.OLLAMA,
     name: 'Local',
-    ollama: { contextTokens: OLLAMA_CONTEXT_TOKENS_DEFAULT },
+    ollama: { contextTokens: CONTEXT_TOKENS_DEFAULT },
     ...overrides,
   }
 }
@@ -71,6 +77,19 @@ const zaiProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderS
     id: 'p-zai',
     kind: LlmProviderKind.Z_AI,
     name: 'Z.ai',
+    ...overrides,
+  }
+}
+
+const macNativeProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
+  return {
+    apiKey: '',
+    allowedModels: [],
+    baseUrl: '',
+    id: 'p-native',
+    kind: LlmProviderKind.MAC_NATIVE,
+    macNative: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT },
+    name: 'Mac native',
     ...overrides,
   }
 }
@@ -100,6 +119,7 @@ const defaultSettings: Settings = {
   shouldCloseToTray: false,
   shouldFixSerbianDiacritics: true,
   shouldLaunchAtLogin: false,
+  shouldShowResponseTime: false,
   shouldStartHidden: true,
   theme: 'system',
 }
@@ -402,12 +422,7 @@ describe('SettingsDal stored provider normalization', () => {
       return provider.ollama?.contextTokens
     })
 
-    expect(contextTokens).toEqual([
-      OLLAMA_CONTEXT_TOKENS_MIN,
-      OLLAMA_CONTEXT_TOKENS_MIN,
-      OLLAMA_CONTEXT_TOKENS_MAX,
-      4096,
-    ])
+    expect(contextTokens).toEqual([CONTEXT_TOKENS_MIN, CONTEXT_TOKENS_MIN, CONTEXT_TOKENS_MAX, 4096])
   })
 
   it('re-defaults a context length that is not a usable number', () => {
@@ -428,13 +443,264 @@ describe('SettingsDal stored provider normalization', () => {
       return provider.ollama?.contextTokens
     })
 
-    expect(contextTokens).toEqual(providers.map(() => OLLAMA_CONTEXT_TOKENS_DEFAULT))
+    expect(contextTokens).toEqual(providers.map(() => CONTEXT_TOKENS_DEFAULT))
   })
 
   it('drops stored Ollama options from a provider of another kind', () => {
     const built = new TestSettingsDal().buildSettingsForTest({
       defaults: defaultSettings,
       parsed: { llmProviders: [anthropicProvider({ ollama: { contextTokens: 4096 } })] },
+    })
+
+    expect(built.llmProviders).toStrictEqual([anthropicProvider()])
+  })
+})
+
+// what a Mac native provider ends up with under `macNative` when it stores the given value there
+const buildMacNativeOptions = (stored: unknown): LlmProviderSettings['macNative'] | undefined => {
+  const built = new TestSettingsDal().buildSettingsForTest({
+    defaults: defaultSettings,
+    parsed: {
+      llmProviders: [
+        {
+          apiKey: '',
+          allowedModels: [],
+          baseUrl: '',
+          id: 'p-native',
+          kind: LlmProviderKind.MAC_NATIVE,
+          macNative: stored,
+        } as unknown as LlmProviderSettings,
+      ],
+    },
+  })
+
+  return built.llmProviders[0]?.macNative
+}
+
+describe('SettingsDal Mac native idle unload seconds', () => {
+  const buildWithIdleUnloadSeconds = (storedValues: unknown[]): (number | undefined)[] => {
+    return storedValues.map((stored) => {
+      return buildMacNativeOptions(stored)?.idleUnloadSeconds
+    })
+  }
+
+  it('fills the default idle unload time into a Mac native provider that stores none, or nothing usable', () => {
+    const storedValues: unknown[] = [
+      undefined,
+      null,
+      'soon',
+      {},
+      { idleUnloadSeconds: '60' },
+      { idleUnloadSeconds: null },
+      { idleUnloadSeconds: Number.NaN },
+      { idleUnloadSeconds: Number.POSITIVE_INFINITY },
+    ]
+
+    expect(buildWithIdleUnloadSeconds(storedValues)).toEqual(
+      storedValues.map(() => {
+        return MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT
+      }),
+    )
+  })
+
+  it('keeps a stored idle unload time that lies inside the allowed range, both bounds included', () => {
+    const storedValues = [MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN, 120, MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX]
+
+    expect(
+      buildWithIdleUnloadSeconds([
+        { idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN },
+        { idleUnloadSeconds: 120 },
+        { idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX },
+      ]),
+    ).toEqual(storedValues)
+  })
+
+  it('clamps a stored idle unload time into the allowed range and floors a fraction', () => {
+    const built = buildWithIdleUnloadSeconds([
+      { idleUnloadSeconds: 1 },
+      { idleUnloadSeconds: -30 },
+      { idleUnloadSeconds: 9.9 },
+      { idleUnloadSeconds: 30.7 },
+      { idleUnloadSeconds: 7200 },
+      { idleUnloadSeconds: 9999999 },
+    ])
+
+    expect(built).toEqual([
+      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
+      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
+      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
+      30,
+      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
+      MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
+    ])
+  })
+
+  it('keeps a stored Mac native provider whole', () => {
+    const stored = macNativeProvider({
+      allowedModels: ['alpha', 'beta'],
+      macNative: { contextTokens: 4096, idleUnloadSeconds: 120 },
+    })
+
+    const built = new TestSettingsDal().buildSettingsForTest({
+      defaults: defaultSettings,
+      parsed: { llmProviders: [stored] },
+    })
+
+    expect(built.llmProviders).toStrictEqual([stored])
+  })
+
+  it('gives a Mac native provider without a name its kind label, next to the defaulted idle unload time', () => {
+    const built = new TestSettingsDal().buildSettingsForTest({
+      defaults: defaultSettings,
+      parsed: {
+        llmProviders: [{ id: 'p-native', kind: LlmProviderKind.MAC_NATIVE } as LlmProviderSettings],
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([macNativeProvider()])
+  })
+
+  it('keeps the idle unload time on Mac native providers only', () => {
+    const built = new TestSettingsDal().buildSettingsForTest({
+      defaults: defaultSettings,
+      parsed: {
+        llmProviders: [
+          anthropicProvider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
+          ollamaProvider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
+          zaiProvider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
+        ],
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([anthropicProvider(), ollamaProvider(), zaiProvider()])
+  })
+
+  it('drops stored Ollama options from a Mac native provider', () => {
+    const built = new TestSettingsDal().buildSettingsForTest({
+      defaults: defaultSettings,
+      parsed: { llmProviders: [macNativeProvider({ ollama: { contextTokens: 4096 } })] },
+    })
+
+    expect(built.llmProviders).toStrictEqual([macNativeProvider()])
+  })
+})
+
+describe('SettingsDal Mac native context length', () => {
+  const buildWithContextTokens = (storedValues: unknown[]): (number | undefined)[] => {
+    return storedValues.map((stored) => {
+      return buildMacNativeOptions(stored)?.contextTokens
+    })
+  }
+
+  it('fills the default context length into a Mac native provider that stores none, or nothing usable', () => {
+    const storedValues: unknown[] = [
+      undefined,
+      null,
+      'soon',
+      {},
+      { contextTokens: '4096' },
+      { contextTokens: null },
+      { contextTokens: Number.NaN },
+      { contextTokens: Number.POSITIVE_INFINITY },
+    ]
+
+    expect(buildWithContextTokens(storedValues)).toEqual(
+      storedValues.map(() => {
+        return CONTEXT_TOKENS_DEFAULT
+      }),
+    )
+  })
+
+  it('keeps a stored context length that lies inside the allowed range, both bounds included', () => {
+    const storedValues = [CONTEXT_TOKENS_MIN, 4096, CONTEXT_TOKENS_MAX]
+    const options = storedValues.map((contextTokens) => {
+      return { contextTokens }
+    })
+
+    expect(buildWithContextTokens(options)).toEqual(storedValues)
+  })
+
+  it('clamps a stored context length into the allowed range and floors a fraction', () => {
+    const built = buildWithContextTokens([
+      { contextTokens: 8 },
+      { contextTokens: -5 },
+      { contextTokens: 4096.7 },
+      { contextTokens: 7200 },
+      { contextTokens: 9999999 },
+    ])
+
+    expect(built).toEqual([CONTEXT_TOKENS_MIN, CONTEXT_TOKENS_MIN, 4096, 7200, CONTEXT_TOKENS_MAX])
+  })
+
+  it('keeps the context length next to the idle unload time, and the other way round', () => {
+    expect(buildMacNativeOptions({ contextTokens: 4096, idleUnloadSeconds: 120 })).toEqual({
+      contextTokens: 4096,
+      idleUnloadSeconds: 120,
+    })
+  })
+
+  it('drops a stored Mac native context length from providers of other kinds, which keep their own', () => {
+    const built = new TestSettingsDal().buildSettingsForTest({
+      defaults: defaultSettings,
+      parsed: {
+        llmProviders: [
+          anthropicProvider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 120 } }),
+          ollamaProvider({
+            macNative: { contextTokens: 4096, idleUnloadSeconds: 120 },
+            ollama: { contextTokens: 2048 },
+          }),
+        ],
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([anthropicProvider(), ollamaProvider({ ollama: { contextTokens: 2048 } })])
+  })
+})
+
+describe('SettingsDal provider thinking', () => {
+  it('keeps a thinking switch that is on, on the kinds that have one', () => {
+    const built = new TestSettingsDal().buildSettingsForTest({
+      defaults: defaultSettings,
+      parsed: {
+        llmProviders: [
+          ollamaProvider({ isThinkingEnabled: true }),
+          zaiProvider({ isThinkingEnabled: true }),
+          macNativeProvider({ isThinkingEnabled: true }),
+        ],
+      },
+    })
+
+    expect(built.llmProviders).toStrictEqual([
+      ollamaProvider({ isThinkingEnabled: true }),
+      zaiProvider({ isThinkingEnabled: true }),
+      macNativeProvider({ isThinkingEnabled: true }),
+    ])
+  })
+
+  it('stores no thinking switch for a provider that has it off, or something other than on', () => {
+    const storedValues: unknown[] = [undefined, null, false, 'true', 1, {}, []]
+    const builtProviders = storedValues.map((storedValue) => {
+      const built = new TestSettingsDal().buildSettingsForTest({
+        defaults: defaultSettings,
+        parsed: {
+          llmProviders: [zaiProvider({ isThinkingEnabled: storedValue } as unknown as Partial<LlmProviderSettings>)],
+        },
+      })
+
+      return built.llmProviders[0]
+    })
+
+    expect(builtProviders).toStrictEqual(
+      storedValues.map(() => {
+        return zaiProvider()
+      }),
+    )
+  })
+
+  it('drops a stored thinking switch from Anthropic, which never thinks for this app', () => {
+    const built = new TestSettingsDal().buildSettingsForTest({
+      defaults: defaultSettings,
+      parsed: { llmProviders: [anthropicProvider({ isThinkingEnabled: true })] },
     })
 
     expect(built.llmProviders).toStrictEqual([anthropicProvider()])
@@ -522,7 +788,7 @@ describe('SettingsDal legacy file migration', () => {
         id: expect.stringMatching(/^[0-9a-f-]{36}$/),
         kind: LlmProviderKind.OLLAMA,
         name: 'Ollama',
-        ollama: { contextTokens: OLLAMA_CONTEXT_TOKENS_DEFAULT },
+        ollama: { contextTokens: CONTEXT_TOKENS_DEFAULT },
       },
     ])
     expect(built.grammarLlmModel).toBe('Ollama/gpt-oss:20b')
@@ -553,7 +819,7 @@ describe('SettingsDal legacy file migration', () => {
         id: expect.stringMatching(/^[0-9a-f-]{36}$/),
         kind: LlmProviderKind.OLLAMA,
         name: 'Ollama',
-        ollama: { contextTokens: OLLAMA_CONTEXT_TOKENS_DEFAULT },
+        ollama: { contextTokens: CONTEXT_TOKENS_DEFAULT },
       },
     ])
     expect(built.grammarLlmModel).toBe('Ollama/llama3')
@@ -621,6 +887,22 @@ describe('SettingsDal other settings', () => {
 
     expect(built.askResponseTimeoutMs).toBe(LLM_RESPONSE_TIMEOUT_DEFAULT_MS)
     expect(built.grammarResponseTimeoutMs).toBe(LLM_RESPONSE_TIMEOUT_DEFAULT_MS)
+  })
+
+  it('keeps the response time switch off unless it is stored as on', () => {
+    const fromDefaults = new TestSettingsDal().buildSettingsForTest({ defaults: defaultSettings, parsed: {} })
+    const switchedOn = new TestSettingsDal().buildSettingsForTest({
+      defaults: defaultSettings,
+      parsed: { shouldShowResponseTime: true },
+    })
+    const switchedOff = new TestSettingsDal().buildSettingsForTest({
+      defaults: switchedOn,
+      parsed: { shouldShowResponseTime: false },
+    })
+
+    expect(fromDefaults.shouldShowResponseTime).toBe(false)
+    expect(switchedOn.shouldShowResponseTime).toBe(true)
+    expect(switchedOff.shouldShowResponseTime).toBe(false)
   })
 })
 

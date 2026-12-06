@@ -2,9 +2,12 @@ import { typeUtil } from '@beecode/msh-util/type-util'
 
 import {
   ANTHROPIC_DEFAULT_BASE_URL,
-  OLLAMA_CONTEXT_TOKENS_DEFAULT,
-  OLLAMA_CONTEXT_TOKENS_MAX,
-  OLLAMA_CONTEXT_TOKENS_MIN,
+  CONTEXT_TOKENS_DEFAULT,
+  CONTEXT_TOKENS_MAX,
+  CONTEXT_TOKENS_MIN,
+  MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX,
+  MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN,
   OLLAMA_DEFAULT_BASE_URL,
   Z_AI_CODING_PLAN_BASE_URL,
   Z_AI_DEFAULT_BASE_URL,
@@ -98,7 +101,12 @@ export class LlmProviderUtil {
     })
   }
 
-  listProviderKinds(): LlmProviderKind[] {
+  listProviderKinds(params: { isMacNativeSupported?: boolean } = {}): LlmProviderKind[] {
+    const { isMacNativeSupported } = params
+    if (isMacNativeSupported) {
+      return [LlmProviderKind.ANTHROPIC, LlmProviderKind.MAC_NATIVE, LlmProviderKind.OLLAMA, LlmProviderKind.Z_AI]
+    }
+
     return [LlmProviderKind.ANTHROPIC, LlmProviderKind.OLLAMA, LlmProviderKind.Z_AI]
   }
 
@@ -108,6 +116,9 @@ export class LlmProviderUtil {
     switch (kind) {
       case LlmProviderKind.ANTHROPIC: {
         return 'Anthropic'
+      }
+      case LlmProviderKind.MAC_NATIVE: {
+        return 'Mac native'
       }
       case LlmProviderKind.OLLAMA: {
         return 'Ollama'
@@ -121,12 +132,37 @@ export class LlmProviderUtil {
     }
   }
 
+  getThinkingDescription(params: { kind: LlmProviderKind }): string {
+    const { kind } = params
+
+    switch (kind) {
+      case LlmProviderKind.ANTHROPIC: {
+        return 'Anthropic answers without thinking; this app never asks it to think.'
+      }
+      case LlmProviderKind.MAC_NATIVE: {
+        return 'Off tells the local engine to skip the thinking of the model, which is faster. On lets the model think. The model is reloaded when this changes.'
+      }
+      case LlmProviderKind.OLLAMA: {
+        return 'Off asks the model to answer without thinking first, which is faster. On leaves it to the default of the model.'
+      }
+      case LlmProviderKind.Z_AI: {
+        return 'Off asks the model to answer without thinking first, which is faster. GLM-5.3 and newer always think, so they get the lightest reasoning instead. On leaves it to the default of the model.'
+      }
+      default: {
+        throw typeUtil.exhaustiveError('LlmProviderUtil.getThinkingDescription', kind)
+      }
+    }
+  }
+
   getDefaultBaseUrl(params: { kind: LlmProviderKind }): string {
     const { kind } = params
 
     switch (kind) {
       case LlmProviderKind.ANTHROPIC: {
         return ANTHROPIC_DEFAULT_BASE_URL
+      }
+      case LlmProviderKind.MAC_NATIVE: {
+        return ''
       }
       case LlmProviderKind.OLLAMA: {
         return OLLAMA_DEFAULT_BASE_URL
@@ -146,6 +182,7 @@ export class LlmProviderUtil {
 
     switch (kind) {
       case LlmProviderKind.ANTHROPIC:
+      case LlmProviderKind.MAC_NATIVE:
       case LlmProviderKind.OLLAMA: {
         return [{ baseUrl: defaultBaseUrl, endpoint: LlmProviderEndpoint.DEFAULT, label: 'Default' }]
       }
@@ -192,6 +229,7 @@ export class LlmProviderUtil {
       case LlmProviderKind.Z_AI: {
         return true
       }
+      case LlmProviderKind.MAC_NATIVE:
       case LlmProviderKind.OLLAMA: {
         return false
       }
@@ -209,6 +247,7 @@ export class LlmProviderUtil {
       case LlmProviderKind.Z_AI: {
         return false
       }
+      case LlmProviderKind.MAC_NATIVE:
       case LlmProviderKind.OLLAMA: {
         return true
       }
@@ -218,19 +257,115 @@ export class LlmProviderUtil {
     }
   }
 
+  hasIdleUnloadSeconds(params: { kind: LlmProviderKind }): boolean {
+    const { kind } = params
+
+    switch (kind) {
+      case LlmProviderKind.ANTHROPIC:
+      case LlmProviderKind.OLLAMA:
+      case LlmProviderKind.Z_AI: {
+        return false
+      }
+      case LlmProviderKind.MAC_NATIVE: {
+        return true
+      }
+      default: {
+        throw typeUtil.exhaustiveError('LlmProviderUtil.hasIdleUnloadSeconds', kind)
+      }
+    }
+  }
+
+  hasThinking(params: { kind: LlmProviderKind }): boolean {
+    const { kind } = params
+
+    switch (kind) {
+      case LlmProviderKind.ANTHROPIC: {
+        return false
+      }
+      case LlmProviderKind.MAC_NATIVE:
+      case LlmProviderKind.OLLAMA:
+      case LlmProviderKind.Z_AI: {
+        return true
+      }
+      default: {
+        throw typeUtil.exhaustiveError('LlmProviderUtil.hasThinking', kind)
+      }
+    }
+  }
+
+  resolveIdleUnloadSeconds(params: { provider: LlmProviderSettings }): number {
+    const { provider } = params
+
+    return provider.macNative?.idleUnloadSeconds ?? MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT
+  }
+
+  clampIdleUnloadSeconds(params: { seconds: number }): number {
+    const { seconds } = params
+    if (seconds < MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN) {
+      return MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN
+    }
+    if (seconds > MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX) {
+      return MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX
+    }
+
+    return seconds
+  }
+
+  isIdleUnloadSecondsValid(params: { seconds: number }): boolean {
+    const { seconds } = params
+
+    return (
+      Number.isInteger(seconds) &&
+      seconds >= MAC_NATIVE_IDLE_UNLOAD_SECONDS_MIN &&
+      seconds <= MAC_NATIVE_IDLE_UNLOAD_SECONDS_MAX
+    )
+  }
+
+  withIdleUnloadSeconds(params: { idleUnloadSeconds: number; provider: LlmProviderSettings }): LlmProviderSettings {
+    const { idleUnloadSeconds, provider } = params
+    if (!this.hasIdleUnloadSeconds({ kind: provider.kind })) {
+      return provider
+    }
+
+    return {
+      ...provider,
+      macNative: { contextTokens: this.resolveContextTokens({ provider }), idleUnloadSeconds },
+    }
+  }
+
+  isThinkingEnabled(params: { provider: LlmProviderSettings }): boolean {
+    const { provider } = params
+
+    return provider.isThinkingEnabled ?? false
+  }
+
   resolveContextTokens(params: { provider: LlmProviderSettings }): number {
     const { provider } = params
 
-    return provider.ollama?.contextTokens ?? OLLAMA_CONTEXT_TOKENS_DEFAULT
+    switch (provider.kind) {
+      case LlmProviderKind.ANTHROPIC:
+      case LlmProviderKind.Z_AI: {
+        return CONTEXT_TOKENS_DEFAULT
+      }
+      case LlmProviderKind.MAC_NATIVE: {
+        return provider.macNative?.contextTokens ?? CONTEXT_TOKENS_DEFAULT
+      }
+      case LlmProviderKind.OLLAMA: {
+        return provider.ollama?.contextTokens ?? CONTEXT_TOKENS_DEFAULT
+      }
+      default: {
+        throw typeUtil.exhaustiveError('LlmProviderUtil.resolveContextTokens', provider.kind)
+      }
+    }
   }
 
   clampContextTokens(params: { tokens: number }): number {
     const { tokens } = params
-    if (tokens < OLLAMA_CONTEXT_TOKENS_MIN) {
-      return OLLAMA_CONTEXT_TOKENS_MIN
+    if (tokens < CONTEXT_TOKENS_MIN) {
+      return CONTEXT_TOKENS_MIN
     }
-    if (tokens > OLLAMA_CONTEXT_TOKENS_MAX) {
-      return OLLAMA_CONTEXT_TOKENS_MAX
+    if (tokens > CONTEXT_TOKENS_MAX) {
+      return CONTEXT_TOKENS_MAX
     }
 
     return tokens
@@ -239,7 +374,30 @@ export class LlmProviderUtil {
   isContextTokensValid(params: { tokens: number }): boolean {
     const { tokens } = params
 
-    return Number.isInteger(tokens) && tokens >= OLLAMA_CONTEXT_TOKENS_MIN && tokens <= OLLAMA_CONTEXT_TOKENS_MAX
+    return Number.isInteger(tokens) && tokens >= CONTEXT_TOKENS_MIN && tokens <= CONTEXT_TOKENS_MAX
+  }
+
+  withContextTokens(params: { contextTokens: number; provider: LlmProviderSettings }): LlmProviderSettings {
+    const { contextTokens, provider } = params
+
+    switch (provider.kind) {
+      case LlmProviderKind.ANTHROPIC:
+      case LlmProviderKind.Z_AI: {
+        return provider
+      }
+      case LlmProviderKind.MAC_NATIVE: {
+        return {
+          ...provider,
+          macNative: { contextTokens, idleUnloadSeconds: this.resolveIdleUnloadSeconds({ provider }) },
+        }
+      }
+      case LlmProviderKind.OLLAMA: {
+        return { ...provider, ollama: { contextTokens } }
+      }
+      default: {
+        throw typeUtil.exhaustiveError('LlmProviderUtil.withContextTokens', provider.kind)
+      }
+    }
   }
 
   isProviderNameValid(params: { name: string }): boolean {

@@ -5,12 +5,12 @@
 // imports this module relies on. Covered here, against a stubbed global fetch: the two HTTP calls
 // the adapter makes (GET {base URL}/api/tags mapped to a model list, and a non-streaming POST
 // {base URL}/api/chat carrying the system and user messages, the context length the provider was
-// built with as num_ctx, and no output cap), the provider default base URL, and an answer the
-// context limit cut short.
+// built with as num_ctx, no output cap, and thinking switched off, or left to the model once it is
+// switched on), the provider default base URL, and an answer the context limit cut short.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { OllamaProvider } from '#src/main/lib/llm/ollama-provider'
-import { OLLAMA_CONTEXT_TOKENS_DEFAULT } from '#src/shared/llm/llm-defaults'
+import { CONTEXT_TOKENS_DEFAULT } from '#src/shared/llm/llm-defaults'
 
 vi.mock('electron', () => ({
   app: {
@@ -22,10 +22,13 @@ vi.mock('electron', () => ({
 
 const fetchMock = vi.fn<typeof fetch>()
 
-const provider = (params: { baseUrl?: string; contextTokens?: number } = {}): OllamaProvider => {
+const provider = (
+  params: { baseUrl?: string; contextTokens?: number; isThinkingEnabled?: boolean } = {},
+): OllamaProvider => {
   return new OllamaProvider({
     baseUrl: params.baseUrl ?? 'http://ai-box.lan:11434',
-    contextTokens: params.contextTokens ?? OLLAMA_CONTEXT_TOKENS_DEFAULT,
+    contextTokens: params.contextTokens ?? CONTEXT_TOKENS_DEFAULT,
+    isThinkingEnabled: params.isThinkingEnabled,
     providerName: 'Local',
   })
 }
@@ -88,7 +91,7 @@ afterEach(() => {
 })
 
 describe('OllamaProvider.complete', () => {
-  it('posts a non-streaming chat request with the context length and no output cap, and returns the answer', async () => {
+  it('posts a non-streaming chat request with the context length, no output cap and thinking off, and returns the answer', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(chatResponse({ content: '{"correctedText":"Hello there."}', doneReason: 'stop' })),
     )
@@ -106,8 +109,9 @@ describe('OllamaProvider.complete', () => {
         { content: 'SELECTED TEXT', role: 'user' },
       ],
       model: 'qwen3:8b',
-      options: { num_ctx: OLLAMA_CONTEXT_TOKENS_DEFAULT, num_predict: -1 },
+      options: { num_ctx: CONTEXT_TOKENS_DEFAULT, num_predict: -1 },
       stream: false,
+      think: false,
     })
   })
 
@@ -117,6 +121,15 @@ describe('OllamaProvider.complete', () => {
     await complete(provider({ contextTokens: 4096 }))
 
     expect(sentRequest().body).toMatchObject({ options: { num_ctx: 4096, num_predict: -1 } })
+  })
+
+  it('leaves thinking to the model when the provider was built with thinking on', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(chatResponse({ content: 'An answer.', doneReason: 'stop' })))
+
+    await complete(provider({ isThinkingEnabled: true }))
+
+    expect(sentRequest().body).toMatchObject({ model: 'qwen3:8b', stream: false })
+    expect(sentRequest().body).not.toHaveProperty('think')
   })
 
   it('falls back to the provider default base URL when none is set', async () => {

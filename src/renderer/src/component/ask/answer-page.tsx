@@ -102,8 +102,11 @@ export function AnswerPage(): React.JSX.Element {
           <MessageCircleQuestion size={16} className="shrink-0 text-logo-primary" />
           <div className="min-w-0 flex-1">
             <h1 className="text-sm font-semibold leading-tight">Ask</h1>
-            <p className="text-xs text-text/55 truncate">
-              {getLanguageLabel()} · {getModelLine()}
+            <p className="flex items-center gap-1 text-xs text-text/55">
+              <span className="truncate">
+                {getLanguageLabel()} · {getModelLine()}
+              </span>
+              {getGenerationTime()}
             </p>
           </div>
           <AllowedModelSelect
@@ -372,6 +375,18 @@ export function AnswerPage(): React.JSX.Element {
         return getLabelForModelReference({ modelReference: getModelReference() })
       }
     }
+  }
+
+  function getGenerationTime(): React.JSX.Element | null {
+    if (settings?.shouldShowResponseTime !== true || status.state !== AskState.DONE) {
+      return null
+    }
+
+    return (
+      <span className="shrink-0" title="Time the model took to generate the answer">
+        · {formatSingleton().formatDurationMs(status.result.generationDurationMs)}
+      </span>
+    )
   }
 
   function getLabelForModelReference(params: { modelReference: string }): string {

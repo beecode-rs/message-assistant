@@ -30,6 +30,12 @@ const ACCELERATOR_MAP_DEFAULT = new Map<string, string>([
   ['Super', 'Win'],
 ])
 
+const MS_PER_TENTH_OF_SECOND = 100
+
+const TENTHS_PER_SECOND = 10
+
+const SECONDS_PER_MINUTE = 60
+
 export class Format {
   protected readonly _isMac: boolean
 
@@ -69,6 +75,33 @@ export class Format {
     }
 
     return parts.join(joiner)
+  }
+
+  formatDurationMs(durationMs: number): string {
+    const tenthsOfSecond = Math.round(durationMs / MS_PER_TENTH_OF_SECOND)
+    if (tenthsOfSecond < TENTHS_PER_SECOND) {
+      return `${String(Math.round(durationMs))} ms`
+    }
+
+    return this._formatTenthsOfSecond({ tenthsOfSecond })
+  }
+
+  protected _formatMinutesAndSeconds(params: { totalSeconds: number }): string {
+    const { totalSeconds } = params
+    const minutes = Math.floor(totalSeconds / SECONDS_PER_MINUTE)
+    const seconds = Math.round(totalSeconds % SECONDS_PER_MINUTE)
+
+    return `${String(minutes)} m ${String(seconds).padStart(2, '0')} s`
+  }
+
+  protected _formatTenthsOfSecond(params: { tenthsOfSecond: number }): string {
+    const { tenthsOfSecond } = params
+    const totalSeconds = tenthsOfSecond / TENTHS_PER_SECOND
+    if (totalSeconds < SECONDS_PER_MINUTE) {
+      return `${totalSeconds.toFixed(1)} s`
+    }
+
+    return this._formatMinutesAndSeconds({ totalSeconds })
   }
 
   protected _isMacPlatform(): boolean {

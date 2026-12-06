@@ -3,10 +3,16 @@ import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { ContextTokensInput } from '#src/renderer/src/component/settings/context-tokens-input'
+import { MacNativeEngineStatusLine } from '#src/renderer/src/component/settings/mac-native-engine-status-line'
+import { MacNativeIdleUnloadInput } from '#src/renderer/src/component/settings/mac-native-idle-unload-input'
+import { MacNativeModelManager } from '#src/renderer/src/component/settings/mac-native-model-manager'
 import { ProviderModelList } from '#src/renderer/src/component/settings/provider-model-list'
+import { ThinkingToggle } from '#src/renderer/src/component/settings/thinking-toggle'
 import { ConfirmDialog } from '#src/renderer/src/component/ui/confirm-dialog'
+import { ExpandChevron } from '#src/renderer/src/component/ui/expand-chevron'
 import { Row } from '#src/renderer/src/component/ui/row'
 import { Select, type SelectOption } from '#src/renderer/src/component/ui/select'
+import { useMacNativeModelStore } from '#src/renderer/src/store/mac-native-model'
 import { LlmProviderUtil } from '#src/shared/llm/llm-provider-util'
 import { LlmProviderEndpoint, LlmProviderKind, type LlmProviderSettings } from '#src/shared/types'
 
@@ -17,15 +23,20 @@ export function ProviderCard(props: {
   providers: LlmProviderSettings[]
 }): React.JSX.Element {
   const { onChange, onRemove, provider, providers } = props
+  const capabilities = useMacNativeModelStore((s) => s.capabilities)
   const [draftName, setDraftName] = useState(provider.name)
   const [nameError, setNameError] = useState<string | null>(null)
   const [isApiKeyVisible, setIsApiKeyVisible] = useState(false)
+  const [isExpanded, setIsExpanded] = useState(false)
   const [isRemoveConfirmVisible, setIsRemoveConfirmVisible] = useState(false)
   const [isCustomUrlSelected, setIsCustomUrlSelected] = useState(false)
   const llmProviderUtil = new LlmProviderUtil()
   const endpoints = llmProviderUtil.listEndpoints({ kind: provider.kind })
   const hasEndpointChoice = endpoints.length > 1
+  const isMacNativeSupported = capabilities?.isMacNativeLlmSupported ?? false
+  const macNativeUnsupportedReason = getMacNativeUnsupportedReason()
   const selectedEndpoint = getSelectedEndpoint()
+  const bodyId = `${provider.id}-body`
   const modelListCacheKey = `${provider.id}:${provider.kind}:${provider.baseUrl}`
   const inputClassName =
     'px-3 py-1.5 text-sm rounded-lg border border-mid-gray/40 bg-mid-gray/10 placeholder:text-text/40 focus:outline-none focus:ring-1 focus:ring-logo-primary'
@@ -40,6 +51,17 @@ export function ProviderCard(props: {
       <div className="rounded-xl border border-mid-gray/30 bg-mid-gray/5 divide-y divide-mid-gray/15 overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              aria-expanded={isExpanded}
+              aria-controls={bodyId}
+              aria-label={getExpandButtonLabel({ isExpanded })}
+              title={getExpandButtonLabel({ isExpanded })}
+              onClick={toggleExpanded}
+              className={`${iconButtonClassName} shrink-0`}
+            >
+              <ExpandChevron isExpanded={isExpanded} />
+            </button>
             <input
               type="text"
               aria-label="Provider name"
@@ -80,74 +102,95 @@ export function ProviderCard(props: {
           </button>
         </div>
         {nameError !== null && <p className="px-4 py-2 text-xs text-red-500">{nameError}</p>}
-        <Row title="API URL" description={getUrlDescription()}>
-          <div className="flex items-center gap-2">
-            {hasEndpointChoice && (
-              <Select
-                value={selectedEndpoint}
-                options={getEndpointOptions()}
-                onChange={selectEndpoint}
-                ariaLabel="Provider API URL type"
-              />
-            )}
-            {isUrlInputShown() && (
-              <input
-                type="text"
-                aria-label="Provider API URL"
-                value={provider.baseUrl}
-                placeholder={llmProviderUtil.getDefaultBaseUrl({ kind: provider.kind })}
-                onChange={(e) => {
-                  onChange({ ...provider, baseUrl: e.target.value })
-                }}
-                className={`${inputClassName} w-64`}
-              />
-            )}
-          </div>
-        </Row>
-        {llmProviderUtil.hasContextTokens({ kind: provider.kind }) && (
-          <ContextTokensInput
-            valueTokens={llmProviderUtil.resolveContextTokens({ provider })}
-            onChangeTokens={(contextTokens) => {
-              onChange({ ...provider, ollama: { contextTokens } })
-            }}
-          />
+        {macNativeUnsupportedReason !== null && (
+          <p className="px-4 py-2 text-xs text-amber-700 dark:text-amber-400 break-words selectable">
+            {macNativeUnsupportedReason}
+          </p>
         )}
-        {llmProviderUtil.hasApiKey({ kind: provider.kind }) && (
-          <Row title="API key" description="Stored locally in settings.json.">
-            <div className="flex items-center gap-1.5">
-              <input
-                type={getApiKeyInputType({ isVisible: isApiKeyVisible })}
-                aria-label="Provider API key"
-                value={provider.apiKey}
-                onChange={(e) => {
-                  onChange({ ...provider, apiKey: e.target.value })
+        <div id={bodyId} hidden={!isExpanded} className="divide-y divide-mid-gray/15">
+          {provider.kind !== LlmProviderKind.MAC_NATIVE && (
+            <Row title="API URL" description={getUrlDescription()}>
+              <div className="flex items-center gap-2">
+                {hasEndpointChoice && (
+                  <Select
+                    value={selectedEndpoint}
+                    options={getEndpointOptions()}
+                    onChange={selectEndpoint}
+                    ariaLabel="Provider API URL type"
+                  />
+                )}
+                {isUrlInputShown() && (
+                  <input
+                    type="text"
+                    aria-label="Provider API URL"
+                    value={provider.baseUrl}
+                    placeholder={llmProviderUtil.getDefaultBaseUrl({ kind: provider.kind })}
+                    onChange={(e) => {
+                      onChange({ ...provider, baseUrl: e.target.value })
+                    }}
+                    className={`${inputClassName} w-64`}
+                  />
+                )}
+              </div>
+            </Row>
+          )}
+          {llmProviderUtil.hasContextTokens({ kind: provider.kind }) && (
+            <ContextTokensInput
+              valueTokens={llmProviderUtil.resolveContextTokens({ provider })}
+              onChangeTokens={(contextTokens) => {
+                onChange(llmProviderUtil.withContextTokens({ contextTokens, provider }))
+              }}
+            />
+          )}
+          {llmProviderUtil.hasIdleUnloadSeconds({ kind: provider.kind }) && (
+            <div>
+              <MacNativeIdleUnloadInput
+                valueSeconds={llmProviderUtil.resolveIdleUnloadSeconds({ provider })}
+                onChangeSeconds={(idleUnloadSeconds) => {
+                  onChange(llmProviderUtil.withIdleUnloadSeconds({ idleUnloadSeconds, provider }))
                 }}
-                className={`${inputClassName} w-56`}
               />
-              <button
-                type="button"
-                title={getApiKeyToggleTitle({ isVisible: isApiKeyVisible })}
-                onClick={() => {
-                  setIsApiKeyVisible((isVisible) => {
-                    return !isVisible
-                  })
-                }}
-                className={iconButtonClassName}
-              >
-                {getApiKeyToggleIcon({ isVisible: isApiKeyVisible })}
-              </button>
+              <MacNativeEngineStatusLine />
             </div>
-          </Row>
-        )}
-        <ProviderModelList
-          key={modelListCacheKey}
-          allowedModels={provider.allowedModels}
-          cacheKey={modelListCacheKey}
-          providerId={provider.id}
-          onChange={(allowedModels) => {
-            onChange({ ...provider, allowedModels })
-          }}
-        />
+          )}
+          {llmProviderUtil.hasThinking({ kind: provider.kind }) && (
+            <ThinkingToggle
+              isEnabled={llmProviderUtil.isThinkingEnabled({ provider })}
+              kind={provider.kind}
+              onChangeEnabled={(isThinkingEnabled) => {
+                onChange({ ...provider, isThinkingEnabled })
+              }}
+            />
+          )}
+          {llmProviderUtil.hasApiKey({ kind: provider.kind }) && (
+            <Row title="API key" description="Stored locally in settings.json.">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type={getApiKeyInputType({ isVisible: isApiKeyVisible })}
+                  aria-label="Provider API key"
+                  value={provider.apiKey}
+                  onChange={(e) => {
+                    onChange({ ...provider, apiKey: e.target.value })
+                  }}
+                  className={`${inputClassName} w-56`}
+                />
+                <button
+                  type="button"
+                  title={getApiKeyToggleTitle({ isVisible: isApiKeyVisible })}
+                  onClick={() => {
+                    setIsApiKeyVisible((isVisible) => {
+                      return !isVisible
+                    })
+                  }}
+                  className={iconButtonClassName}
+                >
+                  {getApiKeyToggleIcon({ isVisible: isApiKeyVisible })}
+                </button>
+              </div>
+            </Row>
+          )}
+          {getModelManager()}
+        </div>
       </div>
       {isRemoveConfirmVisible && (
         <ConfirmDialog
@@ -166,10 +209,66 @@ export function ProviderCard(props: {
     </>
   )
 
+  function toggleExpanded(): void {
+    setIsExpanded((isCurrentlyExpanded) => {
+      return !isCurrentlyExpanded
+    })
+  }
+
+  function getExpandButtonLabel(params: { isExpanded: boolean }): string {
+    if (params.isExpanded) {
+      return `Collapse provider ${provider.name}`
+    }
+
+    return `Expand provider ${provider.name}`
+  }
+
   function getKindOptions(): SelectOption<LlmProviderKind>[] {
-    return llmProviderUtil.listProviderKinds().map((kind) => {
+    const supportedKinds = llmProviderUtil.listProviderKinds({ isMacNativeSupported })
+    const kinds = Object.values(LlmProviderKind).filter((kind) => {
+      return kind === provider.kind || supportedKinds.includes(kind)
+    })
+
+    return kinds.map((kind) => {
       return { label: llmProviderUtil.getProviderKindLabel({ kind }), value: kind }
     })
+  }
+
+  function getMacNativeUnsupportedReason(): string | null {
+    if (provider.kind !== LlmProviderKind.MAC_NATIVE || capabilities === null) {
+      return null
+    }
+    if (capabilities.isMacNativeLlmSupported) {
+      return null
+    }
+
+    return capabilities.macNativeLlmUnsupportedReason
+  }
+
+  function getModelManager(): React.JSX.Element {
+    if (provider.kind === LlmProviderKind.MAC_NATIVE) {
+      return (
+        <MacNativeModelManager
+          allowedModels={provider.allowedModels}
+          onChange={(allowedModels) => {
+            onChange({ ...provider, allowedModels })
+          }}
+          providerName={provider.name}
+        />
+      )
+    }
+
+    return (
+      <ProviderModelList
+        key={modelListCacheKey}
+        allowedModels={provider.allowedModels}
+        cacheKey={modelListCacheKey}
+        providerId={provider.id}
+        onChange={(allowedModels) => {
+          onChange({ ...provider, allowedModels })
+        }}
+      />
+    )
   }
 
   function getSelectedEndpoint(): LlmProviderEndpoint {

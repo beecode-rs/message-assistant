@@ -1,14 +1,17 @@
 import { Plus } from 'lucide-react'
 
 import { ProviderCard } from '#src/renderer/src/component/settings/provider-card'
+import { useMacNativeModelStore } from '#src/renderer/src/store/mac-native-model'
 import { useSettingsStore } from '#src/renderer/src/store/settings'
 import { LlmProviderUtil } from '#src/shared/llm/llm-provider-util'
 import { type LlmProviderKind, type LlmProviderSettings } from '#src/shared/types'
 
 export function GeneralTabProvider(): React.JSX.Element {
+  const capabilities = useMacNativeModelStore((s) => s.capabilities)
   const settings = useSettingsStore((s) => s.settings)
   const update = useSettingsStore((s) => s.update)
   const llmProviderUtil = new LlmProviderUtil()
+  const isMacNativeSupported = capabilities?.isMacNativeLlmSupported ?? false
   const addProviderButtonClassName =
     'inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border border-mid-gray/40 bg-mid-gray/10 hover:bg-mid-gray/20 transition-colors'
 
@@ -48,7 +51,7 @@ export function GeneralTabProvider(): React.JSX.Element {
         )}
         <div className="flex items-center gap-2 px-1 pt-1">
           <span className="text-xs text-text/55">Add provider</span>
-          {llmProviderUtil.listProviderKinds().map((kind) => {
+          {llmProviderUtil.listProviderKinds({ isMacNativeSupported }).map((kind) => {
             return (
               <button
                 key={kind}

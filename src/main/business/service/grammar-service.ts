@@ -171,6 +171,7 @@ export class GrammarService {
       })
       this._emitStatus({ model: modelReference, state: GrammarCheckState.CHECKING })
       const { adapter, modelId } = new LlmProviderService().resolveModel({ modelReference })
+      const generationStartedAtMs = Date.now()
       const raw = await adapter.complete({
         model: modelId,
         signal: controller.signal,
@@ -178,12 +179,14 @@ export class GrammarService {
         timeoutMs: settings.grammarResponseTimeoutMs,
         user: cappedText,
       })
+      const generationDurationMs = Date.now() - generationStartedAtMs
       if (this._runGeneration !== runGeneration) {
         return
       }
       const parsed = grammarResponseParser.parse({ raw })
       this._lastResult = {
         correctedText: parsed.correctedText,
+        generationDurationMs,
         issues: this._sortIssuesByLocation({
           issues: this._locateIssues({
             correctedText: parsed.correctedText,

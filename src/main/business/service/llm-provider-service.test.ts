@@ -1,13 +1,16 @@
 // Supplements: no llm-provider-service.contract.yaml exists on purpose (same reasoning as
 // grammar-service.test.ts): LlmProviderService reads the settings DAL, which transitively
 // imports `electron`. Covered here: model listing for a configured provider (adapter built from
-// that provider's connection, the Ollama context length included, unknown provider id rejected),
-// and model resolution for a run (only allowed models resolve, to the adapter of the named
-// provider and the raw model id behind the "provider/model" reference, including slash-bearing
-// model ids and the same model id allowed on two providers).
+// that provider's connection, the context length and the idle unload seconds included, unknown
+// provider id rejected, and for a Mac native provider the context length and the idle unload time
+// it stores, with the default when it stores none), and model resolution for a run (only allowed
+// models resolve, to
+// the adapter of the named provider and the raw model id behind the "provider/model" reference,
+// including slash-bearing model ids and the same model id allowed on two providers, with the thinking
+// switch the provider stores, off when it stores none).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { OLLAMA_CONTEXT_TOKENS_DEFAULT } from '#src/shared/llm/llm-defaults'
+import { MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT, CONTEXT_TOKENS_DEFAULT } from '#src/shared/llm/llm-defaults'
 import { type LlmModel, LlmProviderKind, type LlmProviderSettings, type Settings } from '#src/shared/types'
 
 const mocks = vi.hoisted(() => {
@@ -71,6 +74,19 @@ const cloudProvider = (): LlmProviderSettings => {
   })
 }
 
+const macNativeProvider = (overrides: Partial<LlmProviderSettings> = {}): LlmProviderSettings => {
+  return {
+    apiKey: '',
+    allowedModels: ['gemma-4-e4b_q4_0-it'],
+    baseUrl: '',
+    id: 'p-native',
+    kind: LlmProviderKind.MAC_NATIVE,
+    macNative: { contextTokens: CONTEXT_TOKENS_DEFAULT, idleUnloadSeconds: 120 },
+    name: 'On this Mac',
+    ...overrides,
+  }
+}
+
 describe('LlmProviderService.listModels', () => {
   beforeEach(() => {
     mocks.createAdapter.mockClear()
@@ -87,7 +103,9 @@ describe('LlmProviderService.listModels', () => {
     expect(mocks.createAdapter).toHaveBeenCalledWith({
       apiKey: 'sk-test-key',
       baseUrl: '',
-      contextTokens: OLLAMA_CONTEXT_TOKENS_DEFAULT,
+      contextTokens: CONTEXT_TOKENS_DEFAULT,
+      idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+      isThinkingEnabled: false,
       kind: LlmProviderKind.ANTHROPIC,
       providerName: 'Cloud',
     })
@@ -98,6 +116,48 @@ describe('LlmProviderService.listModels', () => {
       'The provider no longer exists. Reopen Settings → General → Providers.',
     )
     expect(mocks.createAdapter).not.toHaveBeenCalled()
+  })
+
+  it('hands a Mac native provider its stored idle unload time', async () => {
+    mocks.settings.llmProviders = [macNativeProvider()]
+    const models: LlmModel[] = [{ id: 'gemma-4-e4b_q4_0-it', name: 'gemma-4-e4b_q4_0-it' }]
+    mocks.listModels.mockResolvedValue(models)
+
+    const listed = await new LlmProviderService().listModels({ providerId: 'p-native' })
+
+    expect(listed).toBe(models)
+    expect(mocks.createAdapter).toHaveBeenCalledWith({
+      apiKey: '',
+      baseUrl: '',
+      contextTokens: CONTEXT_TOKENS_DEFAULT,
+      idleUnloadSeconds: 120,
+      isThinkingEnabled: false,
+      kind: LlmProviderKind.MAC_NATIVE,
+      providerName: 'On this Mac',
+    })
+  })
+
+  it('hands a Mac native provider its stored context length, next to its idle unload time', async () => {
+    mocks.settings.llmProviders = [macNativeProvider({ macNative: { contextTokens: 4096, idleUnloadSeconds: 120 } })]
+
+    await new LlmProviderService().listModels({ providerId: 'p-native' })
+
+    expect(mocks.createAdapter).toHaveBeenCalledWith(
+      expect.objectContaining({ contextTokens: 4096, idleUnloadSeconds: 120 }),
+    )
+  })
+
+  it('falls back to the default context length and idle unload time for a Mac native provider that stores none', async () => {
+    mocks.settings.llmProviders = [macNativeProvider({ macNative: undefined })]
+
+    await new LlmProviderService().listModels({ providerId: 'p-native' })
+
+    expect(mocks.createAdapter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contextTokens: CONTEXT_TOKENS_DEFAULT,
+        idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+      }),
+    )
   })
 })
 
@@ -115,7 +175,9 @@ describe('LlmProviderService.resolveModel', () => {
     expect(mocks.createAdapter).toHaveBeenCalledWith({
       apiKey: 'sk-test-key',
       baseUrl: '',
-      contextTokens: OLLAMA_CONTEXT_TOKENS_DEFAULT,
+      contextTokens: CONTEXT_TOKENS_DEFAULT,
+      idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+      isThinkingEnabled: false,
       kind: LlmProviderKind.ANTHROPIC,
       providerName: 'Cloud',
     })
@@ -128,7 +190,9 @@ describe('LlmProviderService.resolveModel', () => {
     expect(mocks.createAdapter).toHaveBeenCalledWith({
       apiKey: '',
       baseUrl: 'http://ai-box.lan:11434',
-      contextTokens: OLLAMA_CONTEXT_TOKENS_DEFAULT,
+      contextTokens: CONTEXT_TOKENS_DEFAULT,
+      idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+      isThinkingEnabled: false,
       kind: LlmProviderKind.OLLAMA,
       providerName: 'Local',
     })
@@ -143,9 +207,42 @@ describe('LlmProviderService.resolveModel', () => {
       apiKey: '',
       baseUrl: 'http://ai-box.lan:11434',
       contextTokens: 4096,
+      idleUnloadSeconds: MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
+      isThinkingEnabled: false,
       kind: LlmProviderKind.OLLAMA,
       providerName: 'Local',
     })
+  })
+
+  it('hands a Mac native provider its stored idle unload time', () => {
+    mocks.settings.llmProviders = [macNativeProvider()]
+
+    const resolved = new LlmProviderService().resolveModel({ modelReference: 'On this Mac/gemma-4-e4b_q4_0-it' })
+
+    expect(resolved.modelId).toBe('gemma-4-e4b_q4_0-it')
+    expect(mocks.createAdapter).toHaveBeenCalledWith({
+      apiKey: '',
+      baseUrl: '',
+      contextTokens: CONTEXT_TOKENS_DEFAULT,
+      idleUnloadSeconds: 120,
+      isThinkingEnabled: false,
+      kind: LlmProviderKind.MAC_NATIVE,
+      providerName: 'On this Mac',
+    })
+  })
+
+  it('hands a provider its thinking switch, off unless it stores otherwise', () => {
+    mocks.settings.llmProviders = [provider()]
+
+    new LlmProviderService().resolveModel({ modelReference: 'Local/llama3.1:latest' })
+
+    expect(mocks.createAdapter).toHaveBeenLastCalledWith(expect.objectContaining({ isThinkingEnabled: false }))
+
+    mocks.settings.llmProviders = [provider({ isThinkingEnabled: true })]
+
+    new LlmProviderService().resolveModel({ modelReference: 'Local/llama3.1:latest' })
+
+    expect(mocks.createAdapter).toHaveBeenLastCalledWith(expect.objectContaining({ isThinkingEnabled: true }))
   })
 
   it('tells two providers apart when both allow the same model id', () => {

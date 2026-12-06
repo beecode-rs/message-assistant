@@ -43,6 +43,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Assert llama.cpp engine is installed
+        run: test -x build/llama-cpp/llama-server
       - name: Assert tag matches package.json version
         if: startsWith(github.ref, 'refs/tags/')
         run: |

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { Row } from '#src/renderer/src/component/ui/row'
-import { OLLAMA_CONTEXT_TOKENS_MAX, OLLAMA_CONTEXT_TOKENS_MIN } from '#src/shared/llm/llm-defaults'
+import { CONTEXT_TOKENS_MAX, CONTEXT_TOKENS_MIN } from '#src/shared/llm/llm-defaults'
 import { LlmProviderUtil } from '#src/shared/llm/llm-provider-util'
 
 const INPUT_CLASS_NAME =
@@ -31,8 +31,8 @@ export function ContextTokensInput(props: {
           aria-label="Provider context length"
           aria-invalid={tokensError !== null}
           className={INPUT_CLASS_NAME}
-          min={OLLAMA_CONTEXT_TOKENS_MIN}
-          max={OLLAMA_CONTEXT_TOKENS_MAX}
+          min={CONTEXT_TOKENS_MIN}
+          max={CONTEXT_TOKENS_MAX}
           step={1}
           value={draftTokens}
           onChange={(e) => {
@@ -67,8 +67,8 @@ export function ContextTokensInput(props: {
   }
 
   function getTokensError(): string {
-    const minTokens = String(OLLAMA_CONTEXT_TOKENS_MIN)
-    const maxTokens = String(OLLAMA_CONTEXT_TOKENS_MAX)
+    const minTokens = String(CONTEXT_TOKENS_MIN)
+    const maxTokens = String(CONTEXT_TOKENS_MAX)
 
     return `The context length must be a whole number from ${minTokens} to ${maxTokens} tokens. It was not saved.`
   }

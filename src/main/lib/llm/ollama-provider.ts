@@ -13,19 +13,24 @@ interface OllamaChatResponse {
   message: { content: string }
 }
 
+type OllamaThinkingParam = { think?: false }
+
 export class OllamaProvider implements LlmProviderAdapter {
   protected readonly _baseUrl: string
 
   protected readonly _contextTokens: number
 
-  protected readonly _providerName: string
-
   protected readonly _http = new LlmHttp()
 
-  constructor(params: { baseUrl: string; contextTokens: number; providerName: string }) {
-    const { baseUrl, contextTokens, providerName } = params
+  protected readonly _isThinkingEnabled: boolean
+
+  protected readonly _providerName: string
+
+  constructor(params: { baseUrl: string; contextTokens: number; isThinkingEnabled?: boolean; providerName: string }) {
+    const { baseUrl, contextTokens, isThinkingEnabled, providerName } = params
     this._baseUrl = baseUrl
     this._contextTokens = contextTokens
+    this._isThinkingEnabled = isThinkingEnabled ?? false
     this._providerName = providerName
   }
 
@@ -63,6 +68,7 @@ export class OllamaProvider implements LlmProviderAdapter {
         // input length and the HTTP timeout bounds runaway generation.
         options: { ['num_ctx']: this._contextTokens, ['num_predict']: -1 },
         stream: false,
+        ...this._resolveThinkingParam(),
       },
       serviceLabel: this._serviceLabel(),
       signal,
@@ -83,6 +89,14 @@ export class OllamaProvider implements LlmProviderAdapter {
     }
 
     return OLLAMA_DEFAULT_BASE_URL
+  }
+
+  protected _resolveThinkingParam(): OllamaThinkingParam {
+    if (this._isThinkingEnabled) {
+      return {}
+    }
+
+    return { think: false }
   }
 
   protected _serviceLabel(): string {

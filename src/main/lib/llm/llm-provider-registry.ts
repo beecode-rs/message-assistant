@@ -2,8 +2,10 @@ import { typeUtil } from '@beecode/msh-util/type-util'
 
 import { AnthropicProvider } from '#src/main/lib/llm/anthropic-provider'
 import type { LlmProviderAdapter } from '#src/main/lib/llm/llm-provider'
+import { MacNativeProvider } from '#src/main/lib/llm/mac-native-provider'
 import { OllamaProvider } from '#src/main/lib/llm/ollama-provider'
 import { ZaiProvider } from '#src/main/lib/llm/zai-provider'
+import { MacNativePlatformUtil } from '#src/main/util/mac-native-platform-util'
 import { LlmProviderKind } from '#src/shared/types'
 
 export class LlmProviderRegistry {
@@ -11,10 +13,12 @@ export class LlmProviderRegistry {
     apiKey: string
     baseUrl: string
     contextTokens: number
+    idleUnloadSeconds: number
+    isThinkingEnabled: boolean
     kind: LlmProviderKind
     providerName: string
   }): LlmProviderAdapter {
-    const { apiKey, baseUrl, contextTokens, kind, providerName } = params
+    const { apiKey, baseUrl, contextTokens, idleUnloadSeconds, isThinkingEnabled, kind, providerName } = params
     const normalizedBaseUrl = this._normalizedBaseUrl({ rawBaseUrl: baseUrl })
 
     switch (kind) {
@@ -25,11 +29,19 @@ export class LlmProviderRegistry {
           providerName,
         })
       }
+      case LlmProviderKind.MAC_NATIVE: {
+        const unsupportedReason = new MacNativePlatformUtil().unsupportedReason()
+        if (unsupportedReason !== null) {
+          throw new Error(unsupportedReason)
+        }
+
+        return new MacNativeProvider({ contextTokens, idleUnloadSeconds, isThinkingEnabled, providerName })
+      }
       case LlmProviderKind.OLLAMA: {
-        return new OllamaProvider({ baseUrl: normalizedBaseUrl, contextTokens, providerName })
+        return new OllamaProvider({ baseUrl: normalizedBaseUrl, contextTokens, isThinkingEnabled, providerName })
       }
       case LlmProviderKind.Z_AI: {
-        return new ZaiProvider({ apiKey, baseUrl: normalizedBaseUrl, providerName })
+        return new ZaiProvider({ apiKey, baseUrl: normalizedBaseUrl, isThinkingEnabled, providerName })
       }
       default: {
         throw typeUtil.exhaustiveError('LlmProviderRegistry.create', kind)

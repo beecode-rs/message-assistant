@@ -12,19 +12,31 @@ interface ZaiChatCompletionResponse {
   choices: { finish_reason?: string; message: { content: string | null } }[]
 }
 
+type GlmVersion = { major: number; minor: number }
+
+type ZaiThinkingParams = {
+  reasoning_effort?: 'low'
+  thinking?: { type: 'enabled' | 'disabled' }
+}
+
 export class ZaiProvider implements LlmProviderAdapter {
   protected readonly _apiKey: string
 
   protected readonly _baseUrl: string
 
+  protected readonly _glmVersionRegex = /^glm-(\d+)(?:\.(\d+))?/
+
   protected readonly _http = new LlmHttp()
+
+  protected readonly _isThinkingEnabled: boolean
 
   protected readonly _providerName: string
 
-  constructor(params: { apiKey: string; baseUrl: string; providerName: string }) {
-    const { apiKey, baseUrl, providerName } = params
+  constructor(params: { apiKey: string; baseUrl: string; isThinkingEnabled?: boolean; providerName: string }) {
+    const { apiKey, baseUrl, isThinkingEnabled, providerName } = params
     this._apiKey = apiKey
     this._baseUrl = baseUrl
+    this._isThinkingEnabled = isThinkingEnabled ?? false
     this._providerName = providerName
   }
 
@@ -61,6 +73,7 @@ export class ZaiProvider implements LlmProviderAdapter {
           { content: user, role: 'user' },
         ],
         model,
+        ...this._resolveThinkingParams({ model }),
         stream: false,
       },
       headers: this._requestHeaders(),
@@ -116,6 +129,46 @@ export class ZaiProvider implements LlmProviderAdapter {
     headers.append('authorization', `Bearer ${this._apiKey}`)
 
     return headers
+  }
+
+  protected _parseGlmVersion(params: { model: string }): GlmVersion | undefined {
+    const { model } = params
+    const match = this._glmVersionRegex.exec(model.toLowerCase())
+    if (match === null) {
+      return undefined
+    }
+    const groups: (string | undefined)[] = match
+
+    return { major: Number(groups[1] ?? 0), minor: Number(groups[2] ?? 0) }
+  }
+
+  protected _isGlmVersionBelow(params: { min: GlmVersion; version: GlmVersion }): boolean {
+    const { min, version } = params
+    if (version.major !== min.major) {
+      return version.major < min.major
+    }
+
+    return version.minor < min.minor
+  }
+
+  protected _resolveThinkingParams(params: { model: string }): ZaiThinkingParams {
+    const { model } = params
+    if (this._isThinkingEnabled) {
+      return {}
+    }
+    const version = this._parseGlmVersion({ model })
+    if (version === undefined || this._isGlmVersionBelow({ min: constant().llm.zai.thinkingMinGlmVersion, version })) {
+      return {}
+    }
+    const isThinkingForced = !this._isGlmVersionBelow({
+      min: constant().llm.zai.forcedThinkingMinGlmVersion,
+      version,
+    })
+    if (isThinkingForced) {
+      return { ['reasoning_effort']: 'low', thinking: { type: 'enabled' } }
+    }
+
+    return { thinking: { type: 'disabled' } }
   }
 
   protected _resolveBaseUrl(): string {

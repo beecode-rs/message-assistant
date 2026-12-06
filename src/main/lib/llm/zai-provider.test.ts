@@ -5,8 +5,11 @@
 // imports this module relies on. Covered here, against a stubbed global fetch: the two HTTP calls the
 // adapter makes (authenticated GET {base URL}/models mapped to a model list, and a non-streaming POST
 // {base URL}/chat/completions carrying the system and user messages that returns only the answer and
-// not the reasoning), the provider default base URL, the missing-key guard, and answers the model did
-// not finish (token limit, any other stop reason, no choice at all).
+// not the reasoning), the thinking switch off (nothing for a model that is not a GLM of version 4.5
+// or later, a disabled switch for the GLM models that can skip thinking, and enabled thinking at the
+// lowest effort for the GLM-5.3 and later models that always think) and on (nothing sent, so the
+// default of the model applies), the provider default base URL, the missing-key guard, and answers
+// the model did not finish (token limit, any other stop reason, no choice at all).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ZaiProvider } from '#src/main/lib/llm/zai-provider'
@@ -21,10 +24,11 @@ vi.mock('electron', () => ({
 
 const fetchMock = vi.fn<typeof fetch>()
 
-const provider = (params: { apiKey?: string; baseUrl?: string } = {}): ZaiProvider => {
+const provider = (params: { apiKey?: string; baseUrl?: string; isThinkingEnabled?: boolean } = {}): ZaiProvider => {
   return new ZaiProvider({
     apiKey: params.apiKey ?? 'test-key',
     baseUrl: params.baseUrl ?? 'https://api.z.ai/api/coding/paas/v4',
+    isThinkingEnabled: params.isThinkingEnabled,
     providerName: 'GLM',
   })
 }
@@ -46,9 +50,9 @@ const completionResponse = (params: { finishReason?: string; message: Record<str
   }
 }
 
-const complete = (zaiProvider: ZaiProvider): Promise<string> => {
+const complete = (zaiProvider: ZaiProvider, params: { model?: string } = {}): Promise<string> => {
   return zaiProvider.complete({
-    model: 'glm-5.4',
+    model: params.model ?? 'glm-5.4',
     signal: new AbortController().signal,
     system: 'SYSTEM PROMPT',
     timeoutMs: 30000,
@@ -110,7 +114,9 @@ describe('ZaiProvider.complete', () => {
         { content: 'SELECTED TEXT', role: 'user' },
       ],
       model: 'glm-5.4',
+      reasoning_effort: 'low',
       stream: false,
+      thinking: { type: 'enabled' },
     })
   })
 
@@ -166,6 +172,79 @@ describe('ZaiProvider.complete', () => {
       'Z.ai provider "GLM" at https://api.z.ai/api/coding/paas/v4 returned no answer.',
     )
   })
+})
+
+describe('ZaiProvider thinking switch', () => {
+  it.each([
+    { expectedThinkingParams: {}, label: 'nothing, being older than GLM-4.5', model: 'glm-4-flash' },
+    { expectedThinkingParams: {}, label: 'nothing, not being a GLM model', model: 'qwen3-32b' },
+    {
+      expectedThinkingParams: { thinking: { type: 'disabled' } },
+      label: 'a disabled thinking switch',
+      model: 'glm-4.5',
+    },
+    {
+      expectedThinkingParams: { thinking: { type: 'disabled' } },
+      label: 'a disabled thinking switch',
+      model: 'glm-4.6',
+    },
+    { expectedThinkingParams: { thinking: { type: 'disabled' } }, label: 'a disabled thinking switch', model: 'glm-5' },
+    {
+      expectedThinkingParams: { thinking: { type: 'disabled' } },
+      label: 'a disabled thinking switch',
+      model: 'glm-5.1v',
+    },
+    {
+      expectedThinkingParams: { thinking: { type: 'disabled' } },
+      label: 'a disabled thinking switch',
+      model: 'GLM-5.2',
+    },
+    {
+      expectedThinkingParams: { reasoning_effort: 'low', thinking: { type: 'enabled' } },
+      label: 'enabled thinking at the lowest effort, since it always thinks',
+      model: 'glm-5.3',
+    },
+    {
+      expectedThinkingParams: { reasoning_effort: 'low', thinking: { type: 'enabled' } },
+      label: 'enabled thinking at the lowest effort, since it always thinks',
+      model: 'glm-5.3-flash',
+    },
+    {
+      expectedThinkingParams: { reasoning_effort: 'low', thinking: { type: 'enabled' } },
+      label: 'enabled thinking at the lowest effort, since it always thinks',
+      model: 'glm-5.4',
+    },
+  ])('with thinking off, sends $model $label', async ({ expectedThinkingParams, model }) => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(completionResponse({ finishReason: 'stop', message: { content: 'An answer.' } })),
+    )
+
+    await expect(complete(provider(), { model })).resolves.toBe('An answer.')
+
+    expect(sentRequest().body).toEqual({
+      messages: [
+        { content: 'SYSTEM PROMPT', role: 'system' },
+        { content: 'SELECTED TEXT', role: 'user' },
+      ],
+      model,
+      ...expectedThinkingParams,
+      stream: false,
+    })
+  })
+
+  it.each(['glm-4.6', 'glm-5.4'])(
+    'with thinking on, sends %s nothing about thinking, so the default of the model applies',
+    async (model) => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(completionResponse({ finishReason: 'stop', message: { content: 'An answer.' } })),
+      )
+
+      await expect(complete(provider({ isThinkingEnabled: true }), { model })).resolves.toBe('An answer.')
+
+      expect(sentRequest().body).not.toHaveProperty('thinking')
+      expect(sentRequest().body).not.toHaveProperty('reasoning_effort')
+    },
+  )
 })
 
 describe('ZaiProvider.listModels', () => {

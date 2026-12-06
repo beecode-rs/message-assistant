@@ -11,8 +11,9 @@
 // and without a prompt override), the no-question and no-model guards, and provider failure
 // surfacing as ERROR. Cancelling is a race between an abort and a late response, which contract
 // yaml cannot order, so it is exercised here as well, with the provider request held open until
-// its signal aborts.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+// its signal aborts. How long the model took is read off the system clock, which contract yaml
+// cannot move, so the recorded generation time is measured here against a faked clock.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DEFAULT_ASK_PROMPT } from '#src/shared/ask/prompt-default'
 import {
@@ -226,6 +227,7 @@ describe('AskService.regenerate', () => {
 
     expect(status.result).toEqual({
       answer: 'Paris. It has been the capital for centuries.',
+      generationDurationMs: expect.any(Number),
       langCode: 'en',
       model: 'Local/ask-model',
       question: 'What is the capital of France?',
@@ -417,6 +419,82 @@ describe('AskService.regenerate', () => {
       error: 'Nothing to ask yet. Press the ask shortcut with text selected or copied first.',
       state: AskState.ERROR,
     })
+  })
+})
+
+const ANSWER_STARTED_AT = new Date('2026-12-06T12:00:00Z')
+
+const answerAfter = (params: { byMs: number }): void => {
+  mocks.complete.mockImplementation(async () => {
+    vi.advanceTimersByTime(params.byMs)
+
+    return 'Answer.'
+  })
+}
+
+describe('AskService generation time', () => {
+  beforeEach(() => {
+    mocks.clipboardReadText.mockReturnValue('')
+    mocks.complete.mockResolvedValue('Default answer.')
+    mocks.grab.mockResolvedValue('Question?')
+    mocks.resolveModel.mockClear()
+    mocks.settings.askLlmModel = 'Local/ask-model'
+    mocks.settings.askPrompt = ''
+    mocks.settings.askResponseTimeoutMs = 45000
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(ANSWER_STARTED_AT)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('records how long the model took to answer', async () => {
+    answerAfter({ byMs: 2500 })
+    const service = new AskService()
+    const captured = waitForStatus(service, [AskState.CAPTURED])
+    await service.ask()
+    await captured
+
+    const settled = waitForStatus(service, [AskState.DONE])
+    service.regenerate({ intent: '' })
+
+    expect(requireDone(await settled).result.generationDurationMs).toBe(2500)
+  })
+
+  it('does not count the time spent capturing the question', async () => {
+    mocks.grab.mockImplementation(async () => {
+      vi.advanceTimersByTime(8000)
+
+      return 'Question?'
+    })
+    answerAfter({ byMs: 2500 })
+    const service = new AskService()
+    const captured = waitForStatus(service, [AskState.CAPTURED])
+    await service.ask()
+    await captured
+
+    const settled = waitForStatus(service, [AskState.DONE])
+    service.regenerate({ intent: '' })
+
+    expect(requireDone(await settled).result.generationDurationMs).toBe(2500)
+  })
+
+  it('measures again for every answer instead of adding the times up', async () => {
+    answerAfter({ byMs: 2500 })
+    const service = new AskService()
+    const captured = waitForStatus(service, [AskState.CAPTURED])
+    await service.ask()
+    await captured
+    const first = waitForStatus(service, [AskState.DONE])
+    service.regenerate({ intent: '' })
+    requireDone(await first)
+    answerAfter({ byMs: 900 })
+
+    const second = waitForStatus(service, [AskState.DONE])
+    service.regenerate({ intent: 'keep it short' })
+
+    expect(requireDone(await second).result.generationDurationMs).toBe(900)
   })
 })
 

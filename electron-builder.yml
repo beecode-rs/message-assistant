@@ -30,6 +30,12 @@ mac:
     # Ad-hoc signing means each release is a new identity, so users may need to
     # re-allow it after updates (see README).
     NSLocalNetworkUsageDescription: Message Assistant needs local network access so it can reach the LLM server configured in Settings, for example an Ollama instance on your network.
+  # llama.cpp engine for the Mac native LLM provider, downloaded by postinstall into
+  # build/llama-cpp. It is kept outside the asar so the executable can run and find
+  # its dylibs next to it (Contents/Resources/llama-cpp).
+  extraResources:
+    - from: build/llama-cpp
+      to: llama-cpp
   target:
     - target: dmg
       arch:

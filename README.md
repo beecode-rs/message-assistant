@@ -3,10 +3,14 @@
 A macOS menu bar writing assistant with two global shortcuts: check the grammar of the
 selected text (structured corrections you can review, edit, and copy), or ask about the
 copied or selected text and get a professional, editable answer. Both functions run
-through a language model you configure in Settings: add one or more named Anthropic, Ollama, or
-Z.ai providers, allow the models you want to use (they appear everywhere as
-`provider name/model id`), and pick a default model for each function. Another allowed
-model can be chosen in the popup each time you check or ask.
+through a language model you configure in Settings: add one or more named Anthropic,
+Mac native, Ollama, or Z.ai providers (the Mac native provider runs models stored on
+your Mac, see [Mac native models](#mac-native-models)), allow the models you want to use
+(they appear everywhere as `provider name/model id`), and pick a default model for each
+function. Every provider but Anthropic also has a **Thinking** switch: off (the default) asks the
+model to answer without thinking first, which is faster; on leaves it to the model's own default
+(Z.ai's GLM-5.3 and newer always think, so there it asks for the lightest reasoning instead).
+Another allowed model can be chosen in the popup each time you check or ask.
 
 ## Download & install
 
@@ -50,6 +54,32 @@ cd message-assistant
 pnpm install
 pnpm dev
 ```
+
+### Mac native models
+
+Next to the cloud and Ollama providers, the app has a **Mac native** provider that runs
+GGUF models on your own Mac. It needs a Mac with Apple Silicon; on other machines it is
+not offered.
+
+The engine that runs these models ships inside the app, so nothing else has to be
+installed. Models are downloaded from Hugging Face and stored in
+`~/Library/Application Support/Message Assistant/model/`, one folder per model.
+
+Two models are predefined in **Settings -> General -> Providers**, under the Mac native
+provider: **Gemma 4 12B (QAT 4-bit)** (around 6.5 GB) and **Gemma 4 E4B (QAT 4-bit)**
+(around 4.8 GB). Press **Download** next to one to store it on your Mac. It is ticked
+by itself once it is on disk, so the rest of the app may use it right away.
+
+To add any other GGUF model, paste a Hugging Face link such as
+`https://huggingface.co/owner/repo` or `owner/repo` under **Add from Hugging Face**,
+press **Check**, pick a size when the repository offers several, and press **Download**.
+Only public repositories can be downloaded.
+
+To remove a model, press its **Remove model** button and confirm. The model is deleted
+from this Mac and stops being available.
+
+A model is loaded the first time it is used, which takes a moment for large models, and
+it is unloaded again after the idle time set under **Unload after idle**.
 
 ## Updates
 

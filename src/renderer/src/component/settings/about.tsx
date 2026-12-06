@@ -58,7 +58,7 @@ export function AboutSettings(): React.JSX.Element {
         <p className="text-sm text-text/70 leading-relaxed">
           Two shortcuts: check the grammar of the selected text, or ask about the copied text and get a professional
           answer. Both run through a language model you configure in Settings, on your own Anthropic, Ollama, or Z.ai
-          connection.
+          connection, or through the Mac native provider.
         </p>
       </section>
 

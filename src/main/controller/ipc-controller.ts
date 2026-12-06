@@ -4,17 +4,24 @@ import { z } from 'zod'
 import { askServiceSingleton } from '#src/main/business/service/ask-service'
 import { grammarServiceSingleton } from '#src/main/business/service/grammar-service'
 import { LlmProviderService } from '#src/main/business/service/llm-provider-service'
+import { macNativeEngineServiceSingleton } from '#src/main/business/service/mac-native-engine-service'
+import { macNativeModelServiceSingleton } from '#src/main/business/service/mac-native-model-service'
 import { permissionServiceSingleton } from '#src/main/business/service/permission-service'
 import { updateServiceSingleton } from '#src/main/business/service/update-service'
 import { settingsDalSingleton } from '#src/main/dal/settings-dal'
 import { shortcutsSingleton } from '#src/main/lib/shortcuts'
 import { traySingleton } from '#src/main/lib/tray'
 import { constant } from '#src/main/util/constants'
+import { MacNativePlatformUtil } from '#src/main/util/mac-native-platform-util'
 import { ValidationUtil } from '#src/main/util/validation-util'
 import {
+  type AppCapabilities,
   type AskStatusEvent,
   AskTone,
   type GrammarCheckStatusEvent,
+  type MacNativeEngineStatus,
+  type MacNativeModel,
+  type MacNativeModelDownloadProgress,
   MacPermission,
   type Settings,
   type UpdateDownloadProgress,
@@ -45,6 +52,24 @@ const listModelsPayloadSchema = z.object({
   providerId: z.string().min(1),
 })
 
+const macNativeCancelDownloadPayloadSchema = z.object({
+  modelId: z.string().min(1),
+})
+
+const macNativeDownloadPayloadSchema = z.object({
+  modelId: z.string().min(1),
+  repoId: z.string().min(1),
+  weightPath: z.string().min(1),
+})
+
+const macNativeInspectRepoPayloadSchema = z.object({
+  input: z.string(),
+})
+
+const macNativeRemovePayloadSchema = z.object({
+  modelId: z.string().min(1),
+})
+
 const openMacSettingsPanePayloadSchema = z.enum(MacPermission)
 
 const handledChannels = [
@@ -62,7 +87,14 @@ const handledChannels = [
   'grammar:getLastResult',
   'grammar:setIssueIgnored',
   'llm:listModels',
+  'macNative:getEngineStatus',
+  'macNative:listModels',
+  'macNative:inspectRepo',
+  'macNative:download',
+  'macNative:cancelDownload',
+  'macNative:remove',
   'shortcuts:reregister',
+  'app:getCapabilities',
   'app:showSettings',
   'permissions:openMacSettingsPane',
   'permissions:checkMac',
@@ -176,11 +208,45 @@ export const ipcController = {
         new ValidationUtil().parse({ schema: listModelsPayloadSchema, value: payload }),
       )
     })
+    ipcMain.handle('macNative:getEngineStatus', () => {
+      return macNativeEngineServiceSingleton().getStatus()
+    })
+    ipcMain.handle('macNative:listModels', () => {
+      return macNativeModelServiceSingleton().pruneAndListModels()
+    })
+    ipcMain.handle('macNative:inspectRepo', (_e, payload: unknown) => {
+      return macNativeModelServiceSingleton().inspectRepo(
+        new ValidationUtil().parse({ schema: macNativeInspectRepoPayloadSchema, value: payload }),
+      )
+    })
+    ipcMain.handle('macNative:download', (_e, payload: unknown) => {
+      return macNativeModelServiceSingleton().download(
+        new ValidationUtil().parse({ schema: macNativeDownloadPayloadSchema, value: payload }),
+      )
+    })
+    ipcMain.handle('macNative:cancelDownload', (_e, payload: unknown) => {
+      return macNativeModelServiceSingleton().cancelDownload(
+        new ValidationUtil().parse({ schema: macNativeCancelDownloadPayloadSchema, value: payload }),
+      )
+    })
+    ipcMain.handle('macNative:remove', (_e, payload: unknown) => {
+      return macNativeModelServiceSingleton().removeModel(
+        new ValidationUtil().parse({ schema: macNativeRemovePayloadSchema, value: payload }),
+      )
+    })
 
     ipcMain.handle('shortcuts:reregister', () => {
       shortcutsSingleton().registerAll()
 
       return true
+    })
+    ipcMain.handle('app:getCapabilities', (): AppCapabilities => {
+      const platformUtil = new MacNativePlatformUtil()
+
+      return {
+        isMacNativeLlmSupported: platformUtil.isSupported(),
+        macNativeLlmUnsupportedReason: platformUtil.unsupportedReason(),
+      }
     })
     ipcMain.handle('app:showSettings', () => {
       const win = params.getWindow()
@@ -215,6 +281,21 @@ export const ipcController = {
     }
     askServiceSingleton().events.on('status', onAskStatus)
 
+    const onMacNativeEngineStatus = (status: MacNativeEngineStatus): void => {
+      sendToEachWindow('macNative:engineStatusChanged', status)
+    }
+    macNativeEngineServiceSingleton().events.on('status', onMacNativeEngineStatus)
+
+    const onMacNativeModelsChange = (models: MacNativeModel[]): void => {
+      sendToEachWindow('macNative:modelsChanged', models)
+    }
+    macNativeModelServiceSingleton().events.on('modelsChange', onMacNativeModelsChange)
+
+    const onMacNativeDownloadChange = (progress: MacNativeModelDownloadProgress): void => {
+      sendToEachWindow('macNative:downloadChanged', progress)
+    }
+    macNativeModelServiceSingleton().events.on('downloadChange', onMacNativeDownloadChange)
+
     const unsubscribeSettingsChanged = settingsDalSingleton().onChange(() => {
       shortcutsSingleton().registerAll()
       traySingleton().refreshMenu()
@@ -237,6 +318,15 @@ export const ipcController = {
       },
       () => {
         grammarServiceSingleton().events.off('status', onGrammarStatus)
+      },
+      () => {
+        macNativeEngineServiceSingleton().events.off('status', onMacNativeEngineStatus)
+      },
+      () => {
+        macNativeModelServiceSingleton().events.off('modelsChange', onMacNativeModelsChange)
+      },
+      () => {
+        macNativeModelServiceSingleton().events.off('downloadChange', onMacNativeDownloadChange)
       },
       unsubscribeSettingsChanged,
       unsubscribeUpdateChanged,

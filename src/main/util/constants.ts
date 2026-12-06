@@ -4,7 +4,7 @@ import { app } from 'electron'
 
 import packageJson from '#packageJson' with { type: 'json' }
 import { objectUtil } from '#src/main/util/object-util'
-import { LLM_RESPONSE_TIMEOUT_DEFAULT_MS, OLLAMA_CONTEXT_TOKENS_DEFAULT } from '#src/shared/llm/llm-defaults'
+import { CONTEXT_TOKENS_DEFAULT, LLM_RESPONSE_TIMEOUT_DEFAULT_MS } from '#src/shared/llm/llm-defaults'
 import { LlmProviderUtil } from '#src/shared/llm/llm-provider-util'
 import { LlmProviderKind, type Settings } from '#src/shared/types'
 
@@ -40,13 +40,14 @@ export const constant = singletonPattern(() => {
         id: 'default',
         kind: LlmProviderKind.OLLAMA,
         name: new LlmProviderUtil().getProviderKindLabel({ kind: LlmProviderKind.OLLAMA }),
-        ollama: { contextTokens: OLLAMA_CONTEXT_TOKENS_DEFAULT },
+        ollama: { contextTokens: CONTEXT_TOKENS_DEFAULT },
       },
     ],
     schemaVersion: currentSettingsSchemaVersion,
     shouldCloseToTray: false,
     shouldFixSerbianDiacritics: true,
     shouldLaunchAtLogin: false,
+    shouldShowResponseTime: false,
     shouldStartHidden: true,
     theme: 'system',
   }
@@ -61,6 +62,10 @@ export const constant = singletonPattern(() => {
     llm: {
       bodyExcerptChars: 200,
       listTimeoutMs: 10000,
+      zai: {
+        forcedThinkingMinGlmVersion: { major: 5, minor: 3 },
+        thinkingMinGlmVersion: { major: 4, minor: 5 },
+      },
     },
     localNetwork: {
       probePort: 9,
@@ -68,6 +73,24 @@ export const constant = singletonPattern(() => {
     },
     logger: {
       defaultLogLevel: LogLevel.INFO,
+    },
+    macNativeLlm: {
+      downloadIdleTimeoutMs: 30000,
+      downloadProgressIntervalMs: 500,
+      engineReadyTimeoutMs: 180000,
+      engineReasoningBudget: { disabled: 0, unlimited: -1 },
+      engineStopTimeoutMs: 5000,
+      healthPollIntervalMs: 250,
+      healthRequestTimeoutMs: 5000,
+      host: '127.0.0.1',
+      huggingFaceApiBaseUrl: 'https://huggingface.co/api/models',
+      huggingFaceRequestTimeoutMs: 30000,
+      huggingFaceResolveBaseUrl: 'https://huggingface.co',
+      requestTemperature: 0,
+      resourcesFolderName: 'llama-cpp',
+      serverFileName: 'llama-server',
+      serverPidFileName: 'llama-server.pid',
+      staleServerExitTimeoutMs: 3000,
     },
     macPermissions: {
       accessibilitySettingsUrl:

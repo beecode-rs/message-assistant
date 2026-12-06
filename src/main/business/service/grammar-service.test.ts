@@ -11,8 +11,10 @@
 // `_lastResult` seeded directly. The check entry points are exercised through the public API with
 // the selection grab, the settings DAL and the LLM provider service mocked. Cancelling is a race
 // between an abort and a late response, which contract yaml cannot order, so it is exercised here
-// as well, with the provider request held open until its signal aborts.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+// as well, with the provider request held open until its signal aborts. How long the model took
+// is read off the system clock, which contract yaml cannot move, so the recorded generation time
+// is measured here against a faked clock.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   type GrammarCheckCancelledStatus,
@@ -99,7 +101,7 @@ const issue = (overrides: Partial<GrammarIssue> & { original: string; suggestion
 }
 
 const resultWith = (correctedText: string, issues: GrammarIssue[]): GrammarCheckResult => {
-  return { correctedText, issues, langCode: 'en', model: 'Cloud/test-model' }
+  return { correctedText, generationDurationMs: 0, issues, langCode: 'en', model: 'Cloud/test-model' }
 }
 
 const noIssuesResponse = JSON.stringify({ correctedText: 'Hello.', issues: [], langCode: 'en' })
@@ -432,6 +434,87 @@ describe('GrammarService check entry points', () => {
       state: GrammarCheckState.ERROR,
     })
     expect(mocks.complete).not.toHaveBeenCalled()
+  })
+})
+
+const CHECK_STARTED_AT = new Date('2026-12-06T12:00:00Z')
+
+const oneIssueResponse = JSON.stringify({
+  correctedText: 'Hello.',
+  issues: [{ explanation: 'A sentence starts with a capital letter.', original: 'Helo', suggestion: 'Hello' }],
+  langCode: 'en',
+})
+
+const answerAfter = (params: { byMs: number; response?: string }): void => {
+  mocks.complete.mockImplementation(async () => {
+    vi.advanceTimersByTime(params.byMs)
+
+    return params.response ?? noIssuesResponse
+  })
+}
+
+describe('GrammarService generation time', () => {
+  beforeEach(() => {
+    mocks.complete.mockResolvedValue(noIssuesResponse)
+    mocks.grab.mockResolvedValue('Helo.')
+    mocks.resolveModel.mockReset()
+    mocks.settings.grammarLlmModel = 'Local/llama3'
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(CHECK_STARTED_AT)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('records how long the model took to check the text', async () => {
+    answerAfter({ byMs: 4100 })
+    const service = new GrammarService()
+    const settled = waitForStatus(service, [GrammarCheckState.DONE])
+    service.recheck({ text: 'Helo.' })
+
+    expect(requireDone(await settled).result.generationDurationMs).toBe(4100)
+  })
+
+  it('does not count the time spent reading the selection', async () => {
+    mocks.grab.mockImplementation(async () => {
+      vi.advanceTimersByTime(3000)
+
+      return 'Helo.'
+    })
+    answerAfter({ byMs: 4100 })
+    const service = new GrammarService()
+    const settled = waitForStatus(service, [GrammarCheckState.DONE])
+    await service.checkSelection()
+
+    expect(requireDone(await settled).result.generationDurationMs).toBe(4100)
+  })
+
+  it('measures again for every check instead of adding the times up', async () => {
+    answerAfter({ byMs: 4100 })
+    const service = new GrammarService()
+    const first = waitForStatus(service, [GrammarCheckState.DONE])
+    service.recheck({ text: 'Helo.' })
+    requireDone(await first)
+    answerAfter({ byMs: 900 })
+
+    const second = waitForStatus(service, [GrammarCheckState.DONE])
+    service.recheck({ text: 'Helo again.' })
+
+    expect(requireDone(await second).result.generationDurationMs).toBe(900)
+  })
+
+  it('keeps the recorded time while an issue is ignored', async () => {
+    answerAfter({ byMs: 4100, response: oneIssueResponse })
+    const service = new GrammarService()
+    const settled = waitForStatus(service, [GrammarCheckState.DONE])
+    service.recheck({ text: 'Helo.' })
+    requireDone(await settled)
+
+    const ignored = service.setIssueIgnored({ isIgnored: true, issueIndex: 0 })
+
+    expect(ignored?.correctedText).toBe('Helo.')
+    expect(ignored?.generationDurationMs).toBe(4100)
   })
 })
 

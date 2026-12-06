@@ -31,7 +31,7 @@
 		"lint:json": "pnpm run lint-fix-json -c",
 		"lint:prettier": "prettier --check '{**/*,*}.{js,ts,jsx,tsx,cjs,cts,mjs,mts,html}'",
 		"pack:dir": "electron-vite build && electron-builder --dir --publish never -c.productName=\"Message Assistant (dev)\"",
-		"postinstall": "node resource/script/install-electron.cjs",
+		"postinstall": "node resource/script/install-electron.cjs && node resource/script/install-llama-cpp.cjs",
 		"preinstall": "node -e \"if(!/pnpm/.test(process.env.npm_execpath||'')){console.error('This project uses pnpm only. Run: pnpm install');process.exit(1)}\"",
 		"preview": "electron-vite preview",
 		"release-major": "node ./resource/script/release.mjs major",

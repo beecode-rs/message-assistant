@@ -1,5 +1,6 @@
 import { PromptRow } from '#src/renderer/src/component/settings/prompt-row'
 import { ResponseTimeoutInput } from '#src/renderer/src/component/settings/response-timeout-input'
+import { ShowResponseTimeToggle } from '#src/renderer/src/component/settings/show-response-time-toggle'
 import { AllowedModelSelect } from '#src/renderer/src/component/ui/allowed-model-select'
 import { Row } from '#src/renderer/src/component/ui/row'
 import { SettingsGroup } from '#src/renderer/src/component/ui/settings-group'
@@ -53,6 +54,12 @@ export function GeneralTabAsk(): React.JSX.Element {
           valueMs={settings.askResponseTimeoutMs}
           onChangeMs={(ms) => {
             void update({ askResponseTimeoutMs: ms })
+          }}
+        />
+        <ShowResponseTimeToggle
+          isEnabled={settings.shouldShowResponseTime}
+          onChangeEnabled={(isEnabled) => {
+            void update({ shouldShowResponseTime: isEnabled })
           }}
         />
       </SettingsGroup>

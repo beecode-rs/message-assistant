@@ -18,3 +18,6 @@ dist-electron/
 *.tsbuildinfo
 graphify-out
 .history
+
+# llama.cpp engine for the Mac native LLM provider (downloaded by postinstall)
+build/llama-cpp/

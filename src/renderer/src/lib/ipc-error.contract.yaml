@@ -1,0 +1,73 @@
+subject: ipcError
+module: ./ipc-error.ts
+subjectType: function
+methods:
+  getMessage:
+    terms:
+      # a plain Error keeps its message
+      - params:
+          - error: new Error("Disk full")
+        result: Disk full
+      # the prefix Electron puts around an Error thrown by the main process is cut, "Error: " included
+      - params:
+          - error: 'new Error("Error invoking remote method ''downloadMacNativeModel'': Error: Disk full")'
+        result: Disk full
+      # the main process threw something that is not an Error, so there is no "Error: " to cut
+      - params:
+          - error: 'new Error("Error invoking remote method ''cancelMacNativeModelDownload'': Cancelled by the user")'
+        result: Cancelled by the user
+      # the channel name may hold a colon or a dot
+      - params:
+          - error: 'new Error("Error invoking remote method ''mac-native:model:download'': Error: boom")'
+        result: boom
+      # only one "Error: " is cut, a second one belongs to the message
+      - params:
+          - error: 'new Error("Error invoking remote method ''x'': Error: Error: boom")'
+        result: 'Error: boom'
+      # the prefix counts only at the very start of the message
+      - params:
+          - error: 'new Error("Earlier failure. Error invoking remote method ''x'': Error: boom")'
+        result: "Earlier failure. Error invoking remote method 'x': Error: boom"
+      # a message that merely resembles the prefix is kept whole
+      - params:
+          - error: new Error("Error invoking a remote method failed")
+        result: Error invoking a remote method failed
+      # a plain string carries the same prefix, for one the main process rejected with
+      - params:
+          - error: "Error invoking remote method 'downloadMacNativeModel': Error: Disk full"
+        result: Disk full
+      - params:
+          - error: "Error invoking remote method 'cancelMacNativeModelDownload': Cancelled by the user"
+        result: Cancelled by the user
+      # the rules of the Error cases hold for a string too
+      - params:
+          - error: "Error invoking remote method 'x': Error: Error: boom"
+        result: 'Error: boom'
+      - params:
+          - error: "Earlier failure. Error invoking remote method 'x': Error: boom"
+        result: "Earlier failure. Error invoking remote method 'x': Error: boom"
+      - params:
+          - error: 'Error: boom'
+        result: 'Error: boom'
+      # a value that is not an Error becomes its string form
+      - params:
+          - error: boom
+        result: boom
+      - params:
+          - error: 42
+        result: '42'
+      - params:
+          - error: true
+        result: 'true'
+      - params:
+          - error: null
+        result: 'null'
+      - params:
+          - error: !undefined
+        result: 'undefined'
+      - params:
+          - error: { code: ENOTFOUND }
+        result: '[object Object]'
+      - params:
+          - error: ['a', 'b']
+        result: a,b

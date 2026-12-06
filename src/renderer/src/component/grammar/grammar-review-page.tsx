@@ -3,7 +3,6 @@ import {
   Ban,
   Check,
   CheckCircle2,
-  ChevronDown,
   Columns2,
   Copy,
   Loader2,
@@ -18,6 +17,7 @@ import { api } from '#src/renderer/src/api'
 import { AllowedModelSelect } from '#src/renderer/src/component/ui/allowed-model-select'
 import { CancelButton } from '#src/renderer/src/component/ui/cancel-button'
 import { DiffText, type DiffTextMode } from '#src/renderer/src/component/ui/diff-text'
+import { ExpandChevron } from '#src/renderer/src/component/ui/expand-chevron'
 import { formatSingleton } from '#src/renderer/src/lib/format'
 import { useTheme } from '#src/renderer/src/lib/use-theme'
 import { useGrammarStore } from '#src/renderer/src/store/grammar'
@@ -128,8 +128,11 @@ export function GrammarReviewPage(): React.JSX.Element {
           <SpellCheck size={16} className="shrink-0 text-logo-primary" />
           <div className="min-w-0 flex-1">
             <h1 className="text-sm font-semibold leading-tight">Grammar check</h1>
-            <p className="text-xs text-text/55 truncate">
-              {getLanguageLabel()} · {getModelLine()}
+            <p className="flex items-center gap-1 text-xs text-text/55">
+              <span className="truncate">
+                {getLanguageLabel()} · {getModelLine()}
+              </span>
+              {getGenerationTime()}
             </p>
           </div>
           <AllowedModelSelect
@@ -307,7 +310,7 @@ export function GrammarReviewPage(): React.JSX.Element {
               }}
               className="inline-flex items-center justify-center p-1 rounded-lg border border-mid-gray/40 bg-mid-gray/10 text-text/60 hover:bg-mid-gray/20 hover:text-text transition-colors"
             >
-              <ChevronDown size={14} className={getIssueExpandIconClass({ isExpanded })} />
+              <ExpandChevron isExpanded={isExpanded} size={14} />
             </button>
             <button
               type="button"
@@ -440,14 +443,6 @@ export function GrammarReviewPage(): React.JSX.Element {
     }
 
     return 'Show explanation'
-  }
-
-  function getIssueExpandIconClass(params: { isExpanded: boolean }): string {
-    if (params.isExpanded) {
-      return 'transition-transform'
-    }
-
-    return 'transition-transform rotate-180'
   }
 
   function getIssueExplanation(params: { isExpanded: boolean; issue: GrammarIssue }): React.JSX.Element | null {
@@ -738,6 +733,18 @@ export function GrammarReviewPage(): React.JSX.Element {
         return getModelReferenceOrDefault()
       }
     }
+  }
+
+  function getGenerationTime(): React.JSX.Element | null {
+    if (settings?.shouldShowResponseTime !== true || status.state !== GrammarCheckState.DONE) {
+      return null
+    }
+
+    return (
+      <span className="shrink-0" title="Time the model took to check the text">
+        · {formatSingleton().formatDurationMs(status.result.generationDurationMs)}
+      </span>
+    )
   }
 
   function getModelReferenceOrDefault(): string {

@@ -1,4 +1,5 @@
 import { singletonPattern } from '@beecode/msh-util/singleton/pattern'
+import { typeUtil } from '@beecode/msh-util/type-util'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 
@@ -6,9 +7,10 @@ import { constant } from '#src/main/util/constants'
 import { logger } from '#src/main/util/logger'
 import { pathUtil } from '#src/main/util/path-util'
 import {
+  CONTEXT_TOKENS_DEFAULT,
   LLM_RESPONSE_TIMEOUT_MAX_MS,
   LLM_RESPONSE_TIMEOUT_MIN_MS,
-  OLLAMA_CONTEXT_TOKENS_DEFAULT,
+  MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT,
 } from '#src/shared/llm/llm-defaults'
 import { LlmProviderUtil } from '#src/shared/llm/llm-provider-util'
 import { LlmProviderKind, type LlmProviderSettings, type Settings } from '#src/shared/types'
@@ -169,6 +171,7 @@ export class SettingsDal {
       shouldCloseToTray: parsed.shouldCloseToTray ?? defaults.shouldCloseToTray,
       shouldFixSerbianDiacritics: parsed.shouldFixSerbianDiacritics ?? defaults.shouldFixSerbianDiacritics,
       shouldLaunchAtLogin: parsed.shouldLaunchAtLogin ?? defaults.shouldLaunchAtLogin,
+      shouldShowResponseTime: parsed.shouldShowResponseTime ?? defaults.shouldShowResponseTime,
       shouldStartHidden: parsed.shouldStartHidden ?? defaults.shouldStartHidden,
       theme: parsed.theme ?? defaults.theme,
     }
@@ -203,7 +206,12 @@ export class SettingsDal {
   }
 
   protected _isLlmProviderKind(value: unknown): value is LlmProviderKind {
-    return value === LlmProviderKind.ANTHROPIC || value === LlmProviderKind.OLLAMA || value === LlmProviderKind.Z_AI
+    return (
+      value === LlmProviderKind.ANTHROPIC ||
+      value === LlmProviderKind.MAC_NATIVE ||
+      value === LlmProviderKind.OLLAMA ||
+      value === LlmProviderKind.Z_AI
+    )
   }
 
   protected _normalizeLlmProvider(params: {
@@ -224,25 +232,104 @@ export class SettingsDal {
       kind: provider.kind,
       name: this._llmProviderUtil.suggestUniqueProviderName({ baseName, providers }),
     }
+
+    return this._withIdleUnloadSeconds({
+      normalizedProvider: this._withContextTokens({
+        normalizedProvider: this._withThinking({ normalizedProvider, provider }),
+        provider,
+      }),
+      provider,
+    })
+  }
+
+  protected _withThinking(params: {
+    normalizedProvider: LlmProviderSettings
+    provider: StoredLlmProvider
+  }): LlmProviderSettings {
+    const { normalizedProvider, provider } = params
+    if (!this._llmProviderUtil.hasThinking({ kind: provider.kind }) || provider.isThinkingEnabled !== true) {
+      return normalizedProvider
+    }
+
+    return { ...normalizedProvider, isThinkingEnabled: true }
+  }
+
+  protected _withContextTokens(params: {
+    normalizedProvider: LlmProviderSettings
+    provider: StoredLlmProvider
+  }): LlmProviderSettings {
+    const { normalizedProvider, provider } = params
     if (!this._llmProviderUtil.hasContextTokens({ kind: provider.kind })) {
       return normalizedProvider
     }
 
-    return { ...normalizedProvider, ollama: { contextTokens: this._resolveContextTokens({ provider }) } }
+    return this._llmProviderUtil.withContextTokens({
+      contextTokens: this._resolveContextTokens({ provider }),
+      provider: normalizedProvider,
+    })
+  }
+
+  protected _withIdleUnloadSeconds(params: {
+    normalizedProvider: LlmProviderSettings
+    provider: StoredLlmProvider
+  }): LlmProviderSettings {
+    const { normalizedProvider, provider } = params
+    if (!this._llmProviderUtil.hasIdleUnloadSeconds({ kind: provider.kind })) {
+      return normalizedProvider
+    }
+
+    return this._llmProviderUtil.withIdleUnloadSeconds({
+      idleUnloadSeconds: this._resolveIdleUnloadSeconds({ provider }),
+      provider: normalizedProvider,
+    })
+  }
+
+  protected _resolveIdleUnloadSeconds(params: { provider: StoredLlmProvider }): number {
+    const { provider } = params
+    const storedMacNative = provider.macNative
+    if (!this._isRecord(storedMacNative) || typeof storedMacNative.idleUnloadSeconds !== 'number') {
+      return MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT
+    }
+    const storedSeconds = storedMacNative.idleUnloadSeconds
+    if (!Number.isFinite(storedSeconds)) {
+      return MAC_NATIVE_IDLE_UNLOAD_SECONDS_DEFAULT
+    }
+
+    return this._llmProviderUtil.clampIdleUnloadSeconds({ seconds: Math.floor(storedSeconds) })
   }
 
   protected _resolveContextTokens(params: { provider: StoredLlmProvider }): number {
     const { provider } = params
-    const storedOllama = provider.ollama
-    if (!this._isRecord(storedOllama) || typeof storedOllama.contextTokens !== 'number') {
-      return OLLAMA_CONTEXT_TOKENS_DEFAULT
+    const storedOptions = this._storedOptionsOfKind({ provider })
+    if (!this._isRecord(storedOptions) || typeof storedOptions.contextTokens !== 'number') {
+      return CONTEXT_TOKENS_DEFAULT
     }
-    const storedTokens = storedOllama.contextTokens
+    const storedTokens = storedOptions.contextTokens
     if (!Number.isFinite(storedTokens)) {
-      return OLLAMA_CONTEXT_TOKENS_DEFAULT
+      return CONTEXT_TOKENS_DEFAULT
     }
 
     return this._llmProviderUtil.clampContextTokens({ tokens: Math.floor(storedTokens) })
+  }
+
+  protected _storedOptionsOfKind(params: { provider: StoredLlmProvider }): unknown {
+    const { provider } = params
+
+    switch (provider.kind) {
+      case LlmProviderKind.ANTHROPIC:
+      case LlmProviderKind.Z_AI: {
+        return undefined
+      }
+      case LlmProviderKind.MAC_NATIVE: {
+        return provider.macNative
+      }
+      case LlmProviderKind.OLLAMA: {
+        return provider.ollama
+      }
+      default: {
+        throw typeUtil.exhaustiveError('SettingsDal._storedOptionsOfKind', provider.kind)
+      }
+    }
   }
 
   protected _resolveUniqueProviderId(params: { providerId: string; providers: LlmProviderSettings[] }): string {

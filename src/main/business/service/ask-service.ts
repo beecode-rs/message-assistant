@@ -149,6 +149,7 @@ export class AskService {
       })
       this._emitStatus({ model: modelReference, state: AskState.ANSWERING })
       const { adapter, modelId } = new LlmProviderService().resolveModel({ modelReference })
+      const generationStartedAtMs = Date.now()
       const raw = await adapter.complete({
         model: modelId,
         signal: controller.signal,
@@ -156,11 +157,13 @@ export class AskService {
         timeoutMs: settings.askResponseTimeoutMs,
         user: this._buildUserMessage({ intent, question: text }),
       })
+      const generationDurationMs = Date.now() - generationStartedAtMs
       if (this._runGeneration !== runGeneration) {
         return
       }
       this._lastResult = {
         answer: raw.trim(),
+        generationDurationMs,
         langCode,
         model: modelReference,
         question: text,
