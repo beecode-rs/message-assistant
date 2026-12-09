@@ -8,25 +8,47 @@ import { MacPermission } from '#src/shared/types'
 
 const COPY_MAX_POLLS = Math.round(constant().textSelection.copyTimeoutMs / constant().textSelection.copyPollStepMs)
 const COPY_POLL_STEP_SECONDS = constant().textSelection.copyPollStepMs / 1000
+const SELF_COPYING_APP_BUNDLE_IDS = constant()
+  .textSelection.selfCopyingApp.bundleIds.map((bundleId) => {
+    return JSON.stringify(bundleId)
+  })
+  .join(', ')
+const SELF_COPYING_APP_MAX_POLLS = Math.round(
+  constant().textSelection.selfCopyingApp.copyTimeoutMs / constant().textSelection.copyPollStepMs,
+)
 
 const COPY_SELECTION_SCRIPT = `use framework "AppKit"
 use scripting additions
 set pb to current application's NSPasteboard's generalPasteboard()
 set priorCount to (pb's changeCount()) as integer
+set frontBundleId to ""
+try
+	set frontBundleId to (current application's NSWorkspace's sharedWorkspace()'s frontmostApplication()'s bundleIdentifier()) as text
+end try
+set maxPolls to ${String(COPY_MAX_POLLS)}
+if {${SELF_COPYING_APP_BUNDLE_IDS}} contains frontBundleId then
+	set maxPolls to ${String(SELF_COPYING_APP_MAX_POLLS)}
+end if
 tell application "System Events" to keystroke "c" using command down
 set didChange to false
-repeat ${String(COPY_MAX_POLLS)} times
+repeat maxPolls times
 	if ((pb's changeCount()) as integer) > priorCount then
 		set didChange to true
 		exit repeat
 	end if
 	delay ${String(COPY_POLL_STEP_SECONDS)}
 end repeat
-return didChange as string`
+set outcome to didChange as string
+return frontBundleId & linefeed & outcome`
 
 const WARMUP_SCRIPT = `use framework "AppKit"
 use scripting additions
 tell application "System Events" to get name of first application process`
+
+type SelectionCopyOutcome = {
+  appBundleId: string
+  hasPasteboardChanged: boolean
+}
 
 export class SelectionPermissionError extends Error {
   readonly missingMacPermissions: MacPermission[]
@@ -57,27 +79,51 @@ export class Selection {
 
   protected async _grabSelectionMac(): Promise<string> {
     const saved = await clipboard.readText()
-
-    try {
-      const isCopied = await this._copySelectionAndWait()
-      if (!isCopied) {
-        await this._restoreClipboard({ saved })
-
-        return ''
-      }
-    } catch (error) {
-      const stderr = this._stderrFrom(error)
-      if (this._isPermissionDenied({ stderr })) {
-        const permissionError = await this._createPermissionError()
-        throw permissionError
-      }
-      throw new Error(this._grabFailureMessage({ stderr }))
-    }
-
-    const selection = await clipboard.readText()
+    const copy = await this._copySelectionInFrontmostApp()
+    const selection = await this._resolveCopiedText({ copy, saved })
     await this._restoreClipboard({ saved })
 
     return selection.trim()
+  }
+
+  protected async _copySelectionInFrontmostApp(): Promise<SelectionCopyOutcome> {
+    try {
+      return await this._copySelectionAndWait()
+    } catch (error) {
+      throw await this._toGrabError({ error })
+    }
+  }
+
+  protected async _toGrabError(params: { error: unknown }): Promise<Error> {
+    const { error } = params
+    const stderr = this._stderrFrom(error)
+
+    if (this._isPermissionDenied({ stderr })) {
+      return this._createPermissionError()
+    }
+
+    return new Error(this._grabFailureMessage({ stderr }))
+  }
+
+  protected async _resolveCopiedText(params: { copy: SelectionCopyOutcome; saved: string }): Promise<string> {
+    const { copy, saved } = params
+
+    if (copy.hasPasteboardChanged) {
+      return clipboard.readText()
+    }
+
+    return this._resolveSelfCopiedText({ appBundleId: copy.appBundleId, saved })
+  }
+
+  protected _resolveSelfCopiedText(params: { appBundleId: string; saved: string }): string {
+    const { appBundleId, saved } = params
+    const isSelfCopying = constant().textSelection.selfCopyingApp.bundleIds.includes(appBundleId)
+
+    if (!isSelfCopying) {
+      return ''
+    }
+
+    return saved
   }
 
   protected async _grabSelectionLinux(): Promise<string> {
@@ -221,9 +267,10 @@ export class Selection {
     return `${APP_NAME} could not copy the selection. ${params.stderr}`
   }
 
-  protected async _copySelectionAndWait(): Promise<boolean> {
+  protected async _copySelectionAndWait(): Promise<SelectionCopyOutcome> {
     const stdout = await this._runAppleScript({ source: COPY_SELECTION_SCRIPT })
+    const [appBundleId = '', didChange = ''] = stdout.split('\n')
 
-    return stdout.trim() === 'true'
+    return { appBundleId: appBundleId.trim(), hasPasteboardChanged: didChange.trim() === 'true' }
   }
 }

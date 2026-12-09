@@ -118,7 +118,8 @@ pnpm dist-linux  # Linux AppImage + deb into dist/
 
 Note: on macOS the app needs the Accessibility (and Automation) permission in System
 Settings so it can copy the selected text; the Settings -> Permissions tab walks you
-through granting it.
+through granting it. Apps that copy the selection by themselves, such as Tmux
+Companion, are read from what is already on the clipboard.
 
 > **Local network access:** when the LLM server lives on your local network (for
 > example Ollama at `http://ai-box.lan:11434`), macOS requires the Local Network
