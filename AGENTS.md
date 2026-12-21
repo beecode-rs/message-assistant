@@ -19,6 +19,6 @@ Run from the repo root; a task is verified only when all of these pass:
 
 ## Releasing
 
-Releases are tag-driven: `pnpm release-patch` (or `release-minor` / `release-major`) bumps `package.json`, commits, tags `v<version>`, and pushes. `.github/workflows/release.yml` then runs the verification commands, builds the macOS and Linux installers, and publishes them to GitHub Releases.
+Releases are tag-driven: `pnpm release-fix` (or `release-feature` / `release-breaking`) bumps `package.json`, commits, tags `v<version>`, and pushes. `.github/workflows/release.yml` then runs the verification commands, builds the macOS and Linux installers, and publishes them to GitHub Releases.
 
 The in-app update check (`constant().update.latestReleaseApiUrl` in `src/main/util/constants.ts`) reads the latest GitHub release, so users only receive a version after that workflow has published it. The updater picks its asset by file extension (`versionUtil.selectUpdateAsset` in `src/shared/version/version-util.ts`), so keep the artifact names in `electron-builder.yml` ending in `.dmg`, `.AppImage`, or `.deb`.

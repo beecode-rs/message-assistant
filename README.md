@@ -137,7 +137,7 @@ Releases are tag-driven; the workflow lives at `.github/workflows/release.yml`. 
 clean `main`:
 
 ```bash
-pnpm release-patch   # or release-minor / release-major
+pnpm release-fix   # or release-feature / release-breaking
 ```
 
 That bumps `package.json`, commits, tags `v<version>`, and pushes. GitHub Actions then
