@@ -100,8 +100,10 @@ export interface LocalModelDownloadProgress {
   errorMessage: string | null
   modelId: string
   receivedBytes: number
+  repoId: string
   state: LocalModelDownloadState
   totalBytes: number
+  weightPath: string
 }
 
 export interface LocalEngineStatus {
@@ -292,9 +294,15 @@ export interface TtsApi {
   getLocalEngineStatus(): Promise<LocalEngineStatus>
   listLocalModels(): Promise<LocalModel[]>
   inspectLocalModelRepo(params: { input: string }): Promise<LocalModelRepo>
-  downloadLocalModel(params: { modelId: string; repoId: string; weightPath: string }): Promise<boolean>
+  downloadLocalModel(params: {
+    modelId: string
+    providerId: string
+    repoId: string
+    weightPath: string
+  }): Promise<boolean>
   cancelLocalModelDownload(params: { modelId: string }): Promise<boolean>
   removeLocalModel(params: { modelId: string }): Promise<boolean>
+  listLocalModelDownloads(): Promise<LocalModelDownloadProgress[]>
   onLocalModelsChanged(cb: (models: LocalModel[]) => void): () => void
   onLocalModelDownloadChanged(cb: (progress: LocalModelDownloadProgress) => void): () => void
   onLocalEngineStatusChanged(cb: (status: LocalEngineStatus) => void): () => void
@@ -306,6 +314,7 @@ export interface TtsApi {
   resetMacPermissions(): Promise<MacPermissionResetResult>
 
   getUpdateStatus(): Promise<UpdateStatus>
+  getUpdateDownloadProgress(): Promise<UpdateDownloadProgress>
   checkForUpdate(): Promise<UpdateStatus>
   downloadUpdate(): Promise<UpdateDownloadResult>
   restartUpdate(): Promise<boolean>

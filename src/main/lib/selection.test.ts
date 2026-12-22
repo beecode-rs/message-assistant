@@ -4,7 +4,8 @@
 // the text already on the clipboard is the selection; for every other app an unchanged clipboard means nothing is
 // selected. Cmd+C gets only a short window in an app that copies its selection itself, and the usual one everywhere
 // else. The previous clipboard content is restored after the grab, a denied Automation permission surfaces as
-// SelectionPermissionError listing the missing permissions, and any other script failure as a plain error. This is a
+// SelectionPermissionError listing the missing permissions, and any other script failure as a plain error. Only the
+// Automation permission probe runs with a timeout, and a probe that times out reports the permission as missing. This is a
 // Vitest fallback because contract yaml cannot express it: the module imports `electron` (clipboard and
 // systemPreferences, plus `#src/main/util/constants` reading `app.isPackaged` during module evaluation), and contract
 // mocks intercept unit calls, not module-load property reads on an npm package. `child_process.execFile` is replaced,
@@ -66,17 +67,19 @@ const AUTOMATION_DENIED = 'execution error: Not authorized to send Apple events 
 const mockAppleScriptRuns = (runs: AppleScriptRun[]): void => {
   const pending = [...runs]
 
-  childProcessMock.execFile.mockImplementation((_file: string, _args: string[], callback: ExecFileCallback) => {
-    const run = pending.shift()
+  childProcessMock.execFile.mockImplementation(
+    (_file: string, _args: string[], _options: unknown, callback: ExecFileCallback) => {
+      const run = pending.shift()
 
-    if (run?.stderr !== undefined) {
-      callback(new Error(run.stderr), '', run.stderr)
-    } else {
-      callback(null, run?.stdout ?? '', '')
-    }
+      if (run?.stderr !== undefined) {
+        callback(new Error(run.stderr), '', run.stderr)
+      } else {
+        callback(null, run?.stdout ?? '', '')
+      }
 
-    return { stdin: { end: vi.fn() } }
-  })
+      return { stdin: { end: vi.fn() } }
+    },
+  )
 }
 
 const capturedAppleScript = (): string => {
@@ -194,5 +197,50 @@ describe('Selection.grab on macOS', () => {
       `${APP_NAME} could not copy the selection. execution error: some other problem (-2700)`,
     )
     expect(clipboardMock.writeText).not.toHaveBeenCalled()
+  })
+})
+
+describe('Selection.checkMissingPermissions on macOS', () => {
+  beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    systemPreferencesMock.isTrustedAccessibilityClient.mockReturnValue(true)
+    childProcessMock.execFile.mockReset()
+  })
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: originalPlatform })
+  })
+
+  const capturedOptions = (): unknown => {
+    return childProcessMock.execFile.mock.calls[0]?.[2]
+  }
+
+  it('gives the permission probe a timeout', async () => {
+    mockAppleScriptRuns([{ stdout: 'Finder\n' }])
+
+    await expect(new Selection().checkMissingPermissions()).resolves.toEqual([])
+
+    expect(capturedOptions()).toEqual({ timeout: constant().macPermissions.probeTimeoutMs })
+  })
+
+  it('reports Automation as missing when the probe is killed by its timeout', async () => {
+    childProcessMock.execFile.mockImplementation(
+      (_file: string, _args: string[], _options: unknown, callback: ExecFileCallback) => {
+        callback(Object.assign(new Error('Command failed: osascript'), { killed: true }), '', '')
+
+        return { stdin: { end: vi.fn() } }
+      },
+    )
+
+    await expect(new Selection().checkMissingPermissions()).resolves.toEqual([MacPermission.AUTOMATION])
+  })
+
+  it('runs the selection grab without a timeout', async () => {
+    clipboardMock.readText.mockResolvedValue('')
+    mockAppleScriptRuns([{ stdout: 'com.apple.Safari\nfalse\n' }])
+
+    await new Selection().grab()
+
+    expect(capturedOptions()).toEqual({ timeout: undefined })
   })
 })

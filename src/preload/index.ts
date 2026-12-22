@@ -51,6 +51,9 @@ const api: TtsApi = {
   getSettings: () => {
     return ipcRenderer.invoke('settings:get')
   },
+  getUpdateDownloadProgress: () => {
+    return ipcRenderer.invoke('update:getDownloadProgress')
+  },
   getUpdateStatus: () => {
     return ipcRenderer.invoke('update:getStatus')
   },
@@ -60,6 +63,10 @@ const api: TtsApi = {
 
   inspectLocalModelRepo: (params) => {
     return ipcRenderer.invoke('local:inspectRepo', params)
+  },
+
+  listLocalModelDownloads: () => {
+    return ipcRenderer.invoke('local:listDownloads')
   },
 
   listLocalModels: () => {

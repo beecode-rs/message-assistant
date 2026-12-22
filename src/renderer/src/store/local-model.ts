@@ -17,8 +17,12 @@ interface LocalModelStore {
   engineStatus: LocalEngineStatus | null
   models: LocalModel[] | null
   cancelDownload: (params: { modelId: string }) => Promise<void>
-  downloadCatalogModel: (params: { model: LocalCatalogModel }) => Promise<void>
-  downloadRepoModel: (params: { option: LocalModelDownloadOption; repoId: string }) => Promise<void>
+  downloadCatalogModel: (params: { model: LocalCatalogModel; providerId: string }) => Promise<void>
+  downloadRepoModel: (params: {
+    option: Pick<LocalModelDownloadOption, 'modelId' | 'weightPath'>
+    providerId: string
+    repoId: string
+  }) => Promise<void>
   inspectRepo: (params: { input: string }) => Promise<LocalModelRepo>
   load: () => Promise<void>
   removeModel: (params: { modelId: string }) => Promise<void>
@@ -27,7 +31,16 @@ interface LocalModelStore {
   replaceModels: (models: LocalModel[]) => void
 }
 
+type LoadTracker = {
+  isEngineStatusReplaced: boolean
+  isModelsReplaced: boolean
+  liveModelIds: Set<string>
+  removedModelIds: Set<string>
+}
+
 const unsubscribeFunctions: (() => void)[] = []
+
+const loadTrackers = new Set<LoadTracker>()
 
 const mergeDownloadProgress = (params: {
   downloads: LocalModelDownloadProgress[]
@@ -44,7 +57,28 @@ const mergeDownloadProgress = (params: {
   return [...otherDownloads, progress]
 }
 
-const startDownload = async (params: { modelId: string; repoId: string; weightPath: string }): Promise<void> => {
+const mergeDownloadSnapshot = (params: {
+  downloads: LocalModelDownloadProgress[]
+  liveModelIds: Set<string>
+  snapshot: LocalModelDownloadProgress[]
+}): LocalModelDownloadProgress[] => {
+  const { downloads, liveModelIds, snapshot } = params
+
+  return snapshot
+    .filter((progress) => {
+      return !liveModelIds.has(progress.modelId)
+    })
+    .reduce((mergedDownloads, progress) => {
+      return mergeDownloadProgress({ downloads: mergedDownloads, progress })
+    }, downloads)
+}
+
+const startDownload = async (params: {
+  modelId: string
+  providerId: string
+  repoId: string
+  weightPath: string
+}): Promise<void> => {
   const isStarted = await api.downloadLocalModel(params)
   if (!isStarted) {
     throw new Error('The download could not be started.')
@@ -71,20 +105,51 @@ const withoutModel = (params: { modelId: string; models: LocalModel[] | null }):
   })
 }
 
+const toLoadedEngineStatus = (params: {
+  current: LocalEngineStatus | null
+  result: PromiseSettledResult<LocalEngineStatus>
+  tracker: LoadTracker
+}): LocalEngineStatus | null => {
+  const { current, result, tracker } = params
+  if (tracker.isEngineStatusReplaced) {
+    return current
+  }
+
+  return toSettledValue({ fallback: current, result })
+}
+
+const toLoadedModels = (params: {
+  current: LocalModel[] | null
+  result: PromiseSettledResult<LocalModel[]>
+  tracker: LoadTracker
+}): LocalModel[] | null => {
+  const { current, result, tracker } = params
+  if (tracker.isModelsReplaced) {
+    return current
+  }
+
+  return [...tracker.removedModelIds].reduce<LocalModel[] | null>(
+    (models, modelId) => {
+      return withoutModel({ modelId, models })
+    },
+    toSettledValue({ fallback: current, result }),
+  )
+}
+
 export const useLocalModelStore = create<LocalModelStore>((set, get) => ({
   cancelDownload: async (params) => {
     await api.cancelLocalModelDownload({ modelId: params.modelId })
   },
   capabilities: null,
   downloadCatalogModel: async (params) => {
-    const { model } = params
+    const { model, providerId } = params
 
-    await startDownload({ modelId: model.id, repoId: model.repoId, weightPath: model.weightPath })
+    await startDownload({ modelId: model.id, providerId, repoId: model.repoId, weightPath: model.weightPath })
   },
   downloadRepoModel: async (params) => {
-    const { option, repoId } = params
+    const { option, providerId, repoId } = params
 
-    await startDownload({ modelId: option.modelId, repoId, weightPath: option.weightPath })
+    await startDownload({ modelId: option.modelId, providerId, repoId, weightPath: option.weightPath })
   },
   downloads: [],
   engineStatus: null,
@@ -99,16 +164,30 @@ export const useLocalModelStore = create<LocalModelStore>((set, get) => ({
         api.onLocalEngineStatusChanged(get().replaceEngineStatus),
       )
     }
-    const [capabilitiesResult, engineStatusResult, modelsResult] = await Promise.allSettled([
+    const tracker: LoadTracker = {
+      isEngineStatusReplaced: false,
+      isModelsReplaced: false,
+      liveModelIds: new Set(),
+      removedModelIds: new Set(),
+    }
+    loadTrackers.add(tracker)
+    const [capabilitiesResult, engineStatusResult, modelsResult, downloadsResult] = await Promise.allSettled([
       api.getAppCapabilities(),
       api.getLocalEngineStatus(),
       api.listLocalModels(),
+      api.listLocalModelDownloads(),
     ])
+    loadTrackers.delete(tracker)
     set((state) => {
       return {
         capabilities: toSettledValue({ fallback: state.capabilities, result: capabilitiesResult }),
-        engineStatus: toSettledValue({ fallback: state.engineStatus, result: engineStatusResult }),
-        models: toSettledValue({ fallback: state.models, result: modelsResult }),
+        downloads: mergeDownloadSnapshot({
+          downloads: state.downloads,
+          liveModelIds: tracker.liveModelIds,
+          snapshot: toSettledValue({ fallback: [], result: downloadsResult }),
+        }),
+        engineStatus: toLoadedEngineStatus({ current: state.engineStatus, result: engineStatusResult, tracker }),
+        models: toLoadedModels({ current: state.models, result: modelsResult, tracker }),
       }
     })
   },
@@ -118,19 +197,31 @@ export const useLocalModelStore = create<LocalModelStore>((set, get) => ({
     if (!isRemoved) {
       throw new Error('The model could not be removed.')
     }
+    loadTrackers.forEach((tracker) => {
+      tracker.removedModelIds.add(params.modelId)
+    })
     set((state) => {
       return { models: withoutModel({ modelId: params.modelId, models: state.models }) }
     })
   },
   replaceDownloadProgress: (progress) => {
+    loadTrackers.forEach((tracker) => {
+      tracker.liveModelIds.add(progress.modelId)
+    })
     set((state) => {
       return { downloads: mergeDownloadProgress({ downloads: state.downloads, progress }) }
     })
   },
   replaceEngineStatus: (status) => {
+    loadTrackers.forEach((tracker) => {
+      tracker.isEngineStatusReplaced = true
+    })
     set({ engineStatus: status })
   },
   replaceModels: (models) => {
+    loadTrackers.forEach((tracker) => {
+      tracker.isModelsReplaced = true
+    })
     set({ models })
   },
 }))

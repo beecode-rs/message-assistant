@@ -8,16 +8,20 @@ export class IpcLifeCycle extends LifeCycle {
 
   protected readonly _grammarWindowGetter: () => BrowserWindow | null
 
+  protected readonly _showSettings: () => void
+
   protected readonly _windowGetter: () => BrowserWindow | null
 
   constructor(params: {
     askWindowGetter?: () => BrowserWindow | null
     grammarWindowGetter: () => BrowserWindow | null
+    showSettings: () => void
     windowGetter: () => BrowserWindow | null
   }) {
     super({ name: 'IPC controller' })
     this._askWindowGetter = params.askWindowGetter ?? ((): BrowserWindow | null => null)
     this._grammarWindowGetter = params.grammarWindowGetter
+    this._showSettings = params.showSettings
     this._windowGetter = params.windowGetter
   }
 
@@ -26,6 +30,7 @@ export class IpcLifeCycle extends LifeCycle {
       getAskWindow: this._askWindowGetter,
       getGrammarWindow: this._grammarWindowGetter,
       getWindow: this._windowGetter,
+      showSettings: this._showSettings,
     })
 
     return Promise.resolve()

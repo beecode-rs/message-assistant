@@ -71,6 +71,13 @@ export function GrammarReviewPage(): React.JSX.Element {
   const correctedTextAreaRef = useRef<HTMLTextAreaElement | null>(null)
   const correctedTextBackdropRef = useRef<HTMLDivElement | null>(null)
   const issueHighlightRef = useRef<HTMLElement | null>(null)
+  const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(copyFeedbackTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     init()
@@ -685,7 +692,7 @@ export function GrammarReviewPage(): React.JSX.Element {
   function getSpinnerRow(params: { label: string }): React.JSX.Element {
     return (
       <div className="rounded-xl border border-mid-gray/30 bg-mid-gray/5 p-4 flex items-center gap-2.5 text-sm text-text/70">
-        <Loader2 size={15} className="animate-spin shrink-0" />
+        <Loader2 size={15} className="motion-safe:animate-spin shrink-0" />
         <span className="flex-1">{params.label}</span>
         <CancelButton
           onClick={() => {
@@ -783,7 +790,8 @@ export function GrammarReviewPage(): React.JSX.Element {
   function copyAndSignalCopied(params: { text: string }): void {
     void navigator.clipboard.writeText(params.text)
     setIsCopied(true)
-    setTimeout(() => {
+    clearTimeout(copyFeedbackTimerRef.current)
+    copyFeedbackTimerRef.current = setTimeout(() => {
       setIsCopied(false)
     }, COPY_FEEDBACK_MS)
   }

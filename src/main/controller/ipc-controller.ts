@@ -58,6 +58,7 @@ const localCancelDownloadPayloadSchema = z.object({
 
 const localDownloadPayloadSchema = z.object({
   modelId: z.string().min(1),
+  providerId: z.string().min(1),
   repoId: z.string().min(1),
   weightPath: z.string().min(1),
 })
@@ -91,6 +92,7 @@ const handledChannels = [
   'local:listModels',
   'local:inspectRepo',
   'local:download',
+  'local:listDownloads',
   'local:cancelDownload',
   'local:remove',
   'shortcuts:reregister',
@@ -102,6 +104,7 @@ const handledChannels = [
   'update:getStatus',
   'update:check',
   'update:download',
+  'update:getDownloadProgress',
   'update:restart',
 ]
 
@@ -112,15 +115,16 @@ export const ipcController = {
     getAskWindow?: () => BrowserWindow | null
     getGrammarWindow: () => BrowserWindow | null
     getWindow: () => BrowserWindow | null
+    showSettings: () => void
   }): void {
-    const send = (channel: string, ...args: unknown[]): void => {
-      params.getWindow()?.webContents.send(channel, ...args)
+    const sendToWindow = (win: BrowserWindow | null | undefined, channel: string, payload: unknown): void => {
+      if (!win || win.isDestroyed()) {
+        return
+      }
+      win.webContents.send(channel, payload)
     }
-    const sendToEachWindow = (channel: string, payload: unknown): void => {
-      const windows = [params.getWindow(), params.getGrammarWindow(), params.getAskWindow?.()]
-      windows.forEach((win) => {
-        win?.webContents.send(channel, payload)
-      })
+    const sendToSettingsWindow = (channel: string, payload: unknown): void => {
+      sendToWindow(params.getWindow(), channel, payload)
     }
 
     ipcMain.handle('settings:get', () => {
@@ -224,6 +228,9 @@ export const ipcController = {
         new ValidationUtil().parse({ schema: localDownloadPayloadSchema, value: payload }),
       )
     })
+    ipcMain.handle('local:listDownloads', () => {
+      return localModelServiceSingleton().listDownloads()
+    })
     ipcMain.handle('local:cancelDownload', (_e, payload: unknown) => {
       return localModelServiceSingleton().cancelDownload(
         new ValidationUtil().parse({ schema: localCancelDownloadPayloadSchema, value: payload }),
@@ -249,11 +256,7 @@ export const ipcController = {
       }
     })
     ipcMain.handle('app:showSettings', () => {
-      const win = params.getWindow()
-      if (win) {
-        win.show()
-        win.focus()
-      }
+      params.showSettings()
     })
 
     ipcMain.handle('update:getStatus', () => {
@@ -265,6 +268,9 @@ export const ipcController = {
     ipcMain.handle('update:download', () => {
       return updateServiceSingleton().downloadLatest()
     })
+    ipcMain.handle('update:getDownloadProgress', () => {
+      return updateServiceSingleton().getDownloadStatus()
+    })
     ipcMain.handle('update:restart', () => {
       updateServiceSingleton().relaunchForUpdate()
 
@@ -272,43 +278,47 @@ export const ipcController = {
     })
 
     const onGrammarStatus = (s: GrammarCheckStatusEvent): void => {
-      sendToEachWindow('grammar:status', s)
+      sendToWindow(params.getGrammarWindow(), 'grammar:status', s)
     }
     grammarServiceSingleton().events.on('status', onGrammarStatus)
 
     const onAskStatus = (s: AskStatusEvent): void => {
-      sendToEachWindow('ask:status', s)
+      sendToWindow(params.getAskWindow?.(), 'ask:status', s)
     }
     askServiceSingleton().events.on('status', onAskStatus)
 
     const onLocalEngineStatus = (status: LocalEngineStatus): void => {
-      sendToEachWindow('local:engineStatusChanged', status)
+      sendToSettingsWindow('local:engineStatusChanged', status)
     }
     localEngineServiceSingleton().events.on('status', onLocalEngineStatus)
 
     const onLocalModelsChange = (models: LocalModel[]): void => {
-      sendToEachWindow('local:modelsChanged', models)
+      sendToSettingsWindow('local:modelsChanged', models)
     }
     localModelServiceSingleton().events.on('modelsChange', onLocalModelsChange)
 
     const onLocalDownloadChange = (progress: LocalModelDownloadProgress): void => {
-      sendToEachWindow('local:downloadChanged', progress)
+      sendToSettingsWindow('local:downloadChanged', progress)
     }
     localModelServiceSingleton().events.on('downloadChange', onLocalDownloadChange)
 
     const unsubscribeSettingsChanged = settingsDalSingleton().onChange(() => {
       shortcutsSingleton().registerAll()
       traySingleton().refreshMenu()
-      sendToEachWindow('settings:changed', settingsDalSingleton().get())
+      const settings = settingsDalSingleton().get()
+      const windows = [params.getWindow(), params.getGrammarWindow(), params.getAskWindow?.()]
+      windows.forEach((win) => {
+        sendToWindow(win, 'settings:changed', settings)
+      })
     })
 
     const onUpdateChanged = (status: UpdateStatus): void => {
-      send('update:changed', status)
+      sendToSettingsWindow('update:changed', status)
     }
     const unsubscribeUpdateChanged = updateServiceSingleton().onChange(onUpdateChanged)
 
     const onUpdateDownloadChanged = (progress: UpdateDownloadProgress): void => {
-      send('update:downloadChanged', progress)
+      sendToSettingsWindow('update:downloadChanged', progress)
     }
     const unsubscribeUpdateDownloadChanged = updateServiceSingleton().onDownloadChange(onUpdateDownloadChanged)
 

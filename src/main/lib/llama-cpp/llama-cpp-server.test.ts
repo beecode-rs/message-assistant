@@ -9,10 +9,11 @@
 // options with a fresh API key for every run; the reasoning budget ends the thinking of the model
 // at once, and is
 // unlimited once thinking is switched on), the Authorization header handed out for the engine's routes while the
-// health probe goes without, the key never reaching the log, readiness polling that takes only HTTP
+// health probe goes without, the output drained but not decoded while debug logging is off, the key never reaching the log, readiness polling that takes only HTTP
 // 200 for an answer, the early-exit and cancellation rejections, a spawn failure reported as a clear
 // error rather than an unexpected exit, the ready timeout, `stop()` with its SIGTERM-to-SIGKILL
 // escalation, and the report of an engine that dies on its own.
+import { LogLevel } from '@beecode/msh-logger'
 import { type ChildProcess, type spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
@@ -31,6 +32,7 @@ type HealthAnswer = number | 'down'
 const mocks = vi.hoisted(() => {
   return {
     logger: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
+    logLevel: '',
     pidFileForget: vi.fn(),
     pidFileRecord: vi.fn(),
     resolveInstalledPath: vi.fn<() => string>(),
@@ -46,6 +48,17 @@ vi.mock('electron', () => ({
     isPackaged: false,
   },
 }))
+
+vi.mock('#src/main/util/constants', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#src/main/util/constants')>()
+
+  return {
+    ...actual,
+    constant: () => {
+      return { ...actual.constant(), logger: { defaultLogLevel: mocks.logLevel } }
+    },
+  }
+})
 
 vi.mock('node:child_process', () => ({
   spawn: (...params: unknown[]) => mocks.spawn(...(params as Parameters<typeof spawn>)),
@@ -452,7 +465,25 @@ describe('LlamaCppServer.start', () => {
     expect(server.getBaseUrl()).toBe(engineBaseUrl)
   })
 
+  it('drains the output of the engine without decoding it while debug logging is off', async () => {
+    mocks.logLevel = LogLevel.INFO
+    answerHealthWith(200)
+    const server = new LlamaCppServer({ onUnexpectedExit: vi.fn() })
+    await start(server)
+    const chunk = Buffer.from('loading model\n')
+    const decode = vi.spyOn(chunk, 'toString')
+
+    lastChild().stdout.emit('data', chunk)
+    lastChild().stderr.emit('data', chunk)
+
+    expect(lastChild().stdout.listenerCount('data')).toBe(1)
+    expect(lastChild().stderr.listenerCount('data')).toBe(1)
+    expect(decode).not.toHaveBeenCalled()
+    expect(mocks.logger.debug).not.toHaveBeenCalled()
+  })
+
   it('forwards the output of the engine to the debug log', async () => {
+    mocks.logLevel = LogLevel.DEBUG
     answerHealthWith(200)
     const server = new LlamaCppServer({ onUnexpectedExit: vi.fn() })
     await start(server)
@@ -465,6 +496,7 @@ describe('LlamaCppServer.start', () => {
   })
 
   it('never logs the engine key, and redacts it from the output of the engine', async () => {
+    mocks.logLevel = LogLevel.DEBUG
     answerHealthWith(200)
     const server = new LlamaCppServer({ onUnexpectedExit: vi.fn() })
     await start(server)

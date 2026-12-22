@@ -233,3 +233,53 @@ describe('GrammarReviewPage response time', () => {
     expect(header).not.toContain('3.4 s')
   })
 })
+
+describe('GrammarReviewPage copy feedback', () => {
+  const getCopyButton = (): RenderedElement<{ onClick: () => void }> => {
+    const view = renderPage()
+    const button = renderedTreeUtil.listElements({ node: view.tree }).find((element) => {
+      const children = element.props.children
+
+      return element.type === 'button' && Array.isArray(children) && (children as unknown[]).includes('Copy')
+    })
+    if (button === undefined) {
+      throw new Error('No copy button was rendered')
+    }
+
+    return button as RenderedElement<{ onClick: () => void }>
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('document', { documentElement: { classList: { toggle: (): void => {} } } })
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn() }, platform: '' })
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('clears the pending feedback timer when the page unmounts', () => {
+    getCopyButton().props.onClick()
+    expect(vi.getTimerCount()).toBe(1)
+
+    reactSsrHarnessSingleton().unmount()
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('restarts the feedback timer on a repeated copy', () => {
+    const copy = getCopyButton().props.onClick
+    copy()
+    vi.advanceTimersByTime(1000)
+
+    copy()
+
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(1000)
+    expect(renderPage().html).toContain('Copied')
+    vi.advanceTimersByTime(500)
+    expect(renderPage().html).not.toContain('Copied')
+  })
+})

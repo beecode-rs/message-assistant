@@ -29,8 +29,10 @@ const toProgress = (overrides: Partial<LocalModelDownloadProgress> = {}): LocalM
     errorMessage: null,
     modelId: 'gemma-4-12b-it-qat-q4_0',
     receivedBytes: 0,
+    repoId: 'owner/repo',
     state: 'downloading',
     totalBytes: 0,
+    weightPath: 'model.gguf',
     ...overrides,
   }
 }
@@ -79,7 +81,7 @@ describe('LocalDownloadProgress', () => {
 
     expect(rendered.label).toBe('Downloading… 1.5 KB')
     expect(rendered.bar.props.style.width).toBe('100%')
-    expect(rendered.bar.props.className).toContain('animate-pulse')
+    expect(rendered.bar.props.className).toContain('motion-safe:animate-pulse')
   })
 
   it('shows the bytes so far out of the total, and their share as the bar width', () => {

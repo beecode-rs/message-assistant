@@ -1,3 +1,4 @@
+import { LogLevel } from '@beecode/msh-logger'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -172,10 +173,19 @@ export class LlamaCppServer {
     }
   }
 
+  protected _isDebugLogEnabled(): boolean {
+    const debugLogLevels: LogLevel[] = [LogLevel.DEBUG, LogLevel.TRACE]
+
+    return debugLogLevels.includes(constant().logger.defaultLogLevel)
+  }
+
   protected _logChunk(params: { apiKey: string; streamName: string }): (chunk: Buffer) => void {
     const { apiKey, streamName } = params
 
     return (chunk: Buffer) => {
+      if (!this._isDebugLogEnabled()) {
+        return
+      }
       const text = this._redact({ apiKey, text: chunk.toString('utf8') })
       logger().debug(`llama-server ${streamName}: ${text.trimEnd()}`)
     }

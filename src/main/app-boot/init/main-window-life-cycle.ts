@@ -13,6 +13,8 @@ export class MainWindowLifeCycle extends LifeCycle {
 
   protected _destroying = false
 
+  protected _isCreated = false
+
   constructor() {
     super({ name: 'Main window' })
   }
@@ -22,8 +24,12 @@ export class MainWindowLifeCycle extends LifeCycle {
   }
 
   show(): void {
-    this._win?.show()
-    this._win?.focus()
+    if (!this._isCreated || this._destroying) {
+      return
+    }
+    this._win = this._win ?? this._buildWindow({ theme: settingsDalSingleton().get().theme })
+    this._win.show()
+    this._win.focus()
   }
 
   beginDestroy(): void {
@@ -35,10 +41,9 @@ export class MainWindowLifeCycle extends LifeCycle {
   }
 
   protected _createFn(): Promise<void> {
-    const settings = settingsDalSingleton().get()
-    this._win = this._buildWindow({ theme: settings.theme })
-    if (!settings.shouldStartHidden || !app.isPackaged) {
-      this._win.show()
+    this._isCreated = true
+    if (!settingsDalSingleton().get().shouldStartHidden || !app.isPackaged) {
+      this.show()
     }
 
     return Promise.resolve()
@@ -70,16 +75,15 @@ export class MainWindowLifeCycle extends LifeCycle {
     })
 
     win.on('close', (e) => {
-      if (this._destroying) {
+      if (this._destroying || settingsDalSingleton().get().shouldCloseToTray) {
         return
       }
       e.preventDefault()
-      if (settingsDalSingleton().get().shouldCloseToTray) {
-        win.hide()
-
-        return
-      }
       app.quit()
+    })
+
+    win.on('closed', () => {
+      this._win = null
     })
 
     this._attachDevDiagnostics({ win })

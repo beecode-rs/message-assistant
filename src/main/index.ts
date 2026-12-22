@@ -4,6 +4,7 @@ import path from 'node:path'
 
 import { ElectronApp } from '#src/main/app-boot/electron-app'
 import { MainWindowLifeCycle } from '#src/main/app-boot/init/main-window-life-cycle'
+import { settingsDalSingleton } from '#src/main/dal/settings-dal'
 import { APP_NAME } from '#src/main/util/constants'
 import { logger } from '#src/main/util/logger'
 
@@ -34,7 +35,7 @@ if (gotLock) {
   })
 
   app.on('window-all-closed', () => {
-    if (!app.isPackaged) {
+    if (!app.isPackaged && !settingsDalSingleton().get().shouldCloseToTray) {
       app.quit()
     }
   })

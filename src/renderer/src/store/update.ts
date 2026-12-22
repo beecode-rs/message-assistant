@@ -29,6 +29,10 @@ let unsubscribeFromChanges: (() => void) | null = null
 
 let unsubscribeFromDownloadChanges: (() => void) | null = null
 
+let downloadChangeCount = 0
+
+let statusChangeCount = 0
+
 const toDownloadPercent = (progress: UpdateDownloadProgress): number | null => {
   if (progress.totalBytes <= 0) {
     return null
@@ -57,12 +61,35 @@ const toFlowState = (state: UpdateDownloadStatus): UpdateFlowState => {
   }
 }
 
+const toDownloadOutcomeSlice = (params: {
+  downloadError: string | null
+  progress: UpdateDownloadProgress
+}): Partial<Pick<UpdateStore, 'downloadError' | 'downloadResult'>> => {
+  const { downloadError, progress } = params
+  const filePath = progress.filePath ?? null
+  switch (progress.state) {
+    case 'completed': {
+      return { downloadResult: { filePath, outcome: 'installer-opened' } }
+    }
+    case 'error': {
+      return { downloadError: downloadError ?? progress.errorMessage ?? 'The download failed.' }
+    }
+    case 'restart-required': {
+      return { downloadResult: { filePath, outcome: 'restart-required' } }
+    }
+    default: {
+      return {}
+    }
+  }
+}
+
 export const useUpdateStore = create<UpdateStore>((set, get) => ({
   check: async () => {
     const status = await api.checkForUpdate()
     set({ status })
   },
   download: async () => {
+    downloadChangeCount += 1
     set({ downloadError: null, downloadPercent: null, downloadResult: null, downloadState: 'downloading' })
     try {
       const result = await api.downloadUpdate()
@@ -87,16 +114,31 @@ export const useUpdateStore = create<UpdateStore>((set, get) => ({
   },
 
   load: async () => {
-    const status = await api.getUpdateStatus()
-    set({ status })
+    const statusChangeCountAtStart = statusChangeCount
+    const downloadChangeCountAtStart = downloadChangeCount
+    const [statusResult, progressResult] = await Promise.allSettled([
+      api.getUpdateStatus(),
+      api.getUpdateDownloadProgress(),
+    ])
+    if (statusResult.status === 'fulfilled' && statusChangeCount === statusChangeCountAtStart) {
+      set({ status: statusResult.value })
+    }
+    if (progressResult.status === 'fulfilled' && downloadChangeCount === downloadChangeCountAtStart) {
+      get().replaceDownloadProgress(progressResult.value)
+    }
   },
   replace: (status) => {
+    statusChangeCount += 1
     set({ status })
   },
   replaceDownloadProgress: (progress) => {
-    set({
-      downloadPercent: toDownloadPercent(progress),
-      downloadState: toFlowState(progress.state),
+    downloadChangeCount += 1
+    set((state) => {
+      return {
+        downloadPercent: toDownloadPercent(progress),
+        downloadState: toFlowState(progress.state),
+        ...toDownloadOutcomeSlice({ downloadError: state.downloadError, progress }),
+      }
     })
   },
   restart: () => {

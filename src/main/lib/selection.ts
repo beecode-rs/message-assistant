@@ -147,9 +147,11 @@ export class Selection {
     })
   }
 
-  protected _runAppleScript(params: { source: string }): Promise<string> {
+  protected _runAppleScript(params: { source: string; timeoutMs?: number }): Promise<string> {
+    const { source, timeoutMs } = params
+
     return new Promise((resolve, reject) => {
-      const proc = execFile('osascript', [], (err, stdout, stderr) => {
+      const proc = execFile('osascript', [], { timeout: timeoutMs }, (err, stdout, stderr) => {
         if (err) {
           reject(new Error(stderr || err.message))
 
@@ -157,7 +159,7 @@ export class Selection {
         }
         resolve(stdout)
       })
-      proc.stdin?.end(params.source)
+      proc.stdin?.end(source)
     })
   }
 
@@ -240,7 +242,7 @@ export class Selection {
 
   protected async _probeAutomation(): Promise<MacPermission | undefined> {
     try {
-      await this._runAppleScript({ source: WARMUP_SCRIPT })
+      await this._runAppleScript({ source: WARMUP_SCRIPT, timeoutMs: constant().macPermissions.probeTimeoutMs })
 
       return undefined
     } catch (error) {

@@ -1,22 +1,17 @@
 import { LifeCycle } from '@beecode/msh-app-boot'
-import type { BrowserWindow } from 'electron'
 
 import { traySingleton } from '#src/main/lib/tray'
 
 export class TrayLifeCycle extends LifeCycle {
-  protected readonly _windowGetter: () => BrowserWindow | null
+  protected readonly _showSettings: () => void
 
-  constructor(params: { windowGetter: () => BrowserWindow | null }) {
+  constructor(params: { showSettings: () => void }) {
     super({ name: 'Tray' })
-    this._windowGetter = params.windowGetter
+    this._showSettings = params.showSettings
   }
 
   protected _createFn(): Promise<void> {
-    const win = this._windowGetter()
-    if (!win) {
-      throw new Error('main window is not available for tray creation')
-    }
-    traySingleton().create({ window: win })
+    traySingleton().create({ showSettings: this._showSettings })
 
     return Promise.resolve()
   }

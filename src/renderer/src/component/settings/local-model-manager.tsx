@@ -1,5 +1,5 @@
 import { Download, RefreshCw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 import { LocalDownloadProgress } from '#src/renderer/src/component/settings/local-download-progress'
 import { LocalModelRow } from '#src/renderer/src/component/settings/local-model-row'
@@ -29,11 +29,6 @@ type DownloadStartError = {
   modelId: string
 }
 
-type StartedRepoDownload = {
-  option: LocalModelDownloadOption
-  repoId: string
-}
-
 const BUTTON_CLASS_NAME =
   'inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border border-mid-gray/40 bg-mid-gray/10 hover:bg-mid-gray/20 transition-colors'
 
@@ -42,9 +37,10 @@ const ERROR_TEXT_CLASS_NAME = 'text-xs text-amber-700 dark:text-amber-400 break-
 export function LocalModelManager(props: {
   allowedModels: string[]
   onChange: (allowedModels: string[]) => void
+  providerId: string
   providerName: string
 }): React.JSX.Element {
-  const { allowedModels, onChange, providerName } = props
+  const { allowedModels, onChange, providerId, providerName } = props
   const cancelDownload = useLocalModelStore((s) => s.cancelDownload)
   const downloadCatalogModel = useLocalModelStore((s) => s.downloadCatalogModel)
   const downloadRepoModel = useLocalModelStore((s) => s.downloadRepoModel)
@@ -54,8 +50,6 @@ export function LocalModelManager(props: {
   const [actionError, setActionError] = useState<string | null>(null)
   const [downloadStartError, setDownloadStartError] = useState<DownloadStartError | null>(null)
   const [removeCandidate, setRemoveCandidate] = useState<LocalModel | null>(null)
-  const [startedDownloadModelIds, setStartedDownloadModelIds] = useState<string[]>([])
-  const [startedRepoDownloads, setStartedRepoDownloads] = useState<StartedRepoDownload[]>([])
   const onDiskModels = models ?? []
   const catalogModelIds = LOCAL_MODEL_CATALOG.map((model) => {
     return model.id
@@ -72,10 +66,6 @@ export function LocalModelManager(props: {
   const customDownloads = downloads.filter((download) => {
     return isCustomDownloadShown({ state: download.state }) && !listedModelIds.includes(download.modelId)
   })
-
-  useEffect(() => {
-    allowFinishedDownloads()
-  }, [allowedModels, models, onChange, startedDownloadModelIds])
 
   return (
     <>
@@ -116,29 +106,6 @@ export function LocalModelManager(props: {
     </>
   )
 
-  function allowFinishedDownloads(): void {
-    const newAllowedModelIds = startedDownloadModelIds.filter((modelId) => {
-      return !allowedModels.includes(modelId) && hasOnDiskModel({ modelId })
-    })
-    if (newAllowedModelIds.length > 0) {
-      onChange([...allowedModels, ...newAllowedModelIds])
-    }
-    const pendingModelIds = startedDownloadModelIds.filter((modelId) => {
-      return !allowedModels.includes(modelId)
-    })
-    if (pendingModelIds.length !== startedDownloadModelIds.length) {
-      setStartedDownloadModelIds(pendingModelIds)
-    }
-  }
-
-  function hasOnDiskModel(params: { modelId: string }): boolean {
-    const { modelId } = params
-
-    return onDiskModels.some((model) => {
-      return model.id === modelId
-    })
-  }
-
   function isDownloadActive(params: { state: LocalModelDownloadState }): boolean {
     const { state } = params
 
@@ -164,33 +131,6 @@ export function LocalModelManager(props: {
     }
 
     onChange([...allowedModels, modelId])
-  }
-
-  function rememberStartedDownload(params: { modelId: string }): void {
-    const { modelId } = params
-    if (startedDownloadModelIds.includes(modelId)) {
-      return
-    }
-
-    setStartedDownloadModelIds([...startedDownloadModelIds, modelId])
-  }
-
-  function rememberStartedRepoDownload(params: StartedRepoDownload): void {
-    setStartedRepoDownloads((previousDownloads) => {
-      const otherDownloads = previousDownloads.filter((previousDownload) => {
-        return previousDownload.option.modelId !== params.option.modelId
-      })
-
-      return [...otherDownloads, params]
-    })
-  }
-
-  function findStartedRepoDownload(params: { modelId: string }): StartedRepoDownload | undefined {
-    const { modelId } = params
-
-    return startedRepoDownloads.find((startedDownload) => {
-      return startedDownload.option.modelId === modelId
-    })
   }
 
   function getCatalogModelEntry(params: { model: LocalCatalogModel }): React.JSX.Element {
@@ -328,7 +268,7 @@ export function LocalModelManager(props: {
       <div key={download.modelId} className="flex flex-col gap-1 px-2 py-1.5">
         <div className="flex items-center gap-2.5 text-sm">
           <span className="min-w-0 flex-1 break-all selectable">{download.modelId}</span>
-          {download.state === 'error' && getRetryButton({ modelId: download.modelId })}
+          {download.state === 'error' && getRetryButton({ download })}
         </div>
         {isDownloadActive({ state: download.state }) && (
           <LocalDownloadProgress
@@ -345,18 +285,14 @@ export function LocalModelManager(props: {
     )
   }
 
-  function getRetryButton(params: { modelId: string }): React.JSX.Element | null {
-    const { modelId } = params
-    const startedDownload = findStartedRepoDownload({ modelId })
-    if (startedDownload === undefined) {
-      return null
-    }
+  function getRetryButton(params: { download: LocalModelDownloadProgress }): React.JSX.Element {
+    const { download } = params
 
     return (
       <button
         type="button"
         onClick={() => {
-          void retryRepoDownload(startedDownload)
+          void retryRepoDownload({ download })
         }}
         className={BUTTON_CLASS_NAME}
       >
@@ -376,28 +312,25 @@ export function LocalModelManager(props: {
     const { model } = params
     setActionError(null)
     setDownloadStartError(null)
-    rememberStartedDownload({ modelId: model.id })
     try {
-      await downloadCatalogModel({ model })
+      await downloadCatalogModel({ model, providerId })
     } catch (error) {
       setDownloadStartError({ errorMessage: ipcError.getMessage({ error }), modelId: model.id })
     }
   }
 
-  async function startRepoDownload(params: StartedRepoDownload): Promise<void> {
+  async function startRepoDownload(params: { option: LocalModelDownloadOption; repoId: string }): Promise<void> {
     const { option, repoId } = params
     setActionError(null)
-    rememberStartedDownload({ modelId: option.modelId })
-    rememberStartedRepoDownload(params)
-    await downloadRepoModel({ option, repoId })
+    await downloadRepoModel({ option, providerId, repoId })
   }
 
-  async function retryRepoDownload(params: StartedRepoDownload): Promise<void> {
-    const { option, repoId } = params
+  async function retryRepoDownload(params: { download: LocalModelDownloadProgress }): Promise<void> {
+    const { download } = params
+    const { modelId, repoId, weightPath } = download
     setActionError(null)
-    rememberStartedDownload({ modelId: option.modelId })
     try {
-      await downloadRepoModel({ option, repoId })
+      await downloadRepoModel({ option: { modelId, weightPath }, providerId, repoId })
     } catch (error) {
       setActionError(ipcError.getMessage({ error }))
     }
@@ -422,13 +355,6 @@ export function LocalModelManager(props: {
     setActionError(null)
     try {
       await removeModel({ modelId })
-      if (allowedModels.includes(modelId)) {
-        onChange(
-          allowedModels.filter((allowedModelId) => {
-            return allowedModelId !== modelId
-          }),
-        )
-      }
     } catch (error) {
       setActionError(ipcError.getMessage({ error }))
     }

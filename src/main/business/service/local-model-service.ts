@@ -31,7 +31,12 @@ import {
 type LocalDownloadJob = {
   abortController: AbortController
   isCancelRequested: boolean
+  isPausedWhileVerifying: boolean
+  isPauseRequested: boolean
+  isRequeued: boolean
+  lastChunkAt: number
   modelId: string
+  providerId: string
   receivedBytes: number
   repoId: string
   stallError: Error | null
@@ -52,47 +57,75 @@ export class LocalModelService {
 
   protected readonly _hub = new HuggingFaceHub()
 
-  protected _idleTimer: NodeJS.Timeout | null = null
+  protected _isPaused = false
 
   protected _lastProgressEmittedAt = 0
 
   protected readonly _platformUtil = new LocalPlatformUtil()
 
+  protected readonly _progressByModelId = new Map<string, LocalModelDownloadProgress>()
+
   protected _queuedJobs: LocalDownloadJob[] = []
 
+  protected readonly _removingModelIds = new Set<string>()
+
   protected readonly _repoUtil = new HuggingFaceRepoUtil()
+
+  protected _stallCheckTimer: NodeJS.Timeout | null = null
 
   constructor() {
     this.events = new EventEmitter()
     this.events.setMaxListeners(50)
   }
 
-  cancelDownload(params: { modelId: string }): Promise<boolean> {
+  async cancelDownload(params: { modelId: string }): Promise<boolean> {
     const { modelId } = params
-    const isQueued = this._queuedJobs.some((job) => {
+    const queuedJob = this._queuedJobs.find((job) => {
       return job.modelId === modelId
     })
-    if (isQueued) {
+    if (queuedJob !== undefined) {
       this._dequeueJob({ modelId })
-      this._emitDownloadChange({ errorMessage: null, modelId, receivedBytes: 0, state: 'cancelled', totalBytes: 0 })
+      if (queuedJob.isRequeued) {
+        this._removingModelIds.add(modelId)
+        await this._removeCancelledJobFiles({ modelId })
+        this._removingModelIds.delete(modelId)
+      }
+      const { repoId, weightPath } = queuedJob
+      this._emitDownloadChange({
+        errorMessage: null,
+        modelId,
+        receivedBytes: 0,
+        repoId,
+        state: 'cancelled',
+        totalBytes: 0,
+        weightPath,
+      })
 
-      return Promise.resolve(true)
+      return true
     }
     const activeJob = this._activeJob
     if (activeJob?.modelId !== modelId) {
-      return Promise.resolve(false)
+      return false
     }
-    this._activeJob = { ...activeJob, isCancelRequested: true }
+    activeJob.isCancelRequested = true
     activeJob.abortController.abort()
 
-    return Promise.resolve(true)
+    return true
   }
 
-  download(params: { modelId: string; repoId: string; weightPath: string }): Promise<boolean> {
-    const { modelId, repoId, weightPath } = params
+  download(params: { modelId: string; providerId: string; repoId: string; weightPath: string }): Promise<boolean> {
+    const { modelId, providerId, repoId, weightPath } = params
     this._assertDownloadIsAllowed({ modelId })
-    this._queuedJobs = [...this._queuedJobs, this._createJob({ modelId, repoId, weightPath })]
-    this._emitDownloadChange({ errorMessage: null, modelId, receivedBytes: 0, state: 'queued', totalBytes: 0 })
+    this._queuedJobs = [...this._queuedJobs, this._createJob({ modelId, providerId, repoId, weightPath })]
+    this._emitDownloadChange({
+      errorMessage: null,
+      modelId,
+      receivedBytes: 0,
+      repoId,
+      state: 'queued',
+      totalBytes: 0,
+      weightPath,
+    })
     void this._runNextJob()
 
     return Promise.resolve(true)
@@ -119,6 +152,19 @@ export class LocalModelService {
     return { options, repoId }
   }
 
+  listDownloads(): LocalModelDownloadProgress[] {
+    const activeJob = this._activeJob
+
+    return [...this._progressByModelId.values()].map((progress) => {
+      if (progress.modelId !== activeJob?.modelId) {
+        return { ...progress }
+      }
+      const { receivedBytes, totalBytes } = activeJob
+
+      return { ...progress, receivedBytes, totalBytes }
+    })
+  }
+
   async listModels(): Promise<LocalModel[]> {
     const modelIds = this._dal.listModelIds()
 
@@ -127,6 +173,22 @@ export class LocalModelService {
         return this._toModel({ modelId })
       }),
     )
+  }
+
+  pauseDownloads(): void {
+    this._isPaused = true
+    const job = this._activeJob
+    if (job === null) {
+      return
+    }
+    // the engine keeps loading, but sleeping can run it past its deadline, so a failure is not final
+    if (this._progressByModelId.get(job.modelId)?.state === 'verifying') {
+      job.isPausedWhileVerifying = true
+
+      return
+    }
+    job.isPauseRequested = true
+    job.abortController.abort()
   }
 
   async pruneAndListModels(): Promise<LocalModel[]> {
@@ -166,19 +228,39 @@ export class LocalModelService {
     return true
   }
 
-  protected _abortStalledJob(params: { modelId: string }): void {
-    const { modelId } = params
-    this._idleTimer = null
+  resumeDownloads(): void {
+    this._isPaused = false
+    void this._runNextJob()
+  }
+
+  protected _abortStalledJob(): void {
     const job = this._activeJob
-    if (job?.modelId !== modelId) {
+    if (job === null || job.abortController.signal.aborted) {
       return
     }
-    const idleSeconds = Math.round(constant().localLlm.downloadIdleTimeoutMs / 1000)
-    const stallError = new Error(
+    const { downloadIdleTimeoutMs } = constant().localLlm
+    if (Date.now() - job.lastChunkAt < downloadIdleTimeoutMs) {
+      return
+    }
+    const idleSeconds = Math.round(downloadIdleTimeoutMs / 1000)
+    job.stallError = new Error(
       `The download stopped because no data arrived for ${String(idleSeconds)} seconds. Try again to resume it.`,
     )
-    this._activeJob = { ...job, stallError }
-    job.abortController.abort(stallError)
+    this._clearStallCheck()
+    job.abortController.abort(job.stallError)
+  }
+
+  protected _allowDownloadedModel(params: { modelId: string; providerId: string }): void {
+    const { modelId, providerId } = params
+    const previousProviders = settingsDalSingleton().get().llmProviders
+    const llmProviders = previousProviders.map((provider) => {
+      if (provider.id !== providerId) {
+        return provider
+      }
+
+      return this._withAllowedModel({ modelId, provider })
+    })
+    this._saveLlmProvidersIfChanged({ llmProviders, previousProviders })
   }
 
   protected _assertDownloadIsAllowed(params: { modelId: string }): void {
@@ -194,45 +276,35 @@ export class LocalModelService {
       throw new Error(`"${modelId}" is already downloaded.`)
     }
     const job = this._findJob({ modelId })
-    if (job !== undefined) {
+    if (job !== undefined || this._removingModelIds.has(modelId)) {
       throw new Error(`"${modelId}" is already queued or downloading.`)
     }
   }
 
-  protected _assertJobIsNotCancelled(params: { modelId: string }): void {
-    const { modelId } = params
-    const job = this._activeJob
-    if (job === null) {
-      return
-    }
-    if (job.isCancelRequested) {
-      throw new Error(`The download of "${modelId}" was cancelled.`)
+  protected _clearStallCheck(): void {
+    if (this._stallCheckTimer !== null) {
+      clearInterval(this._stallCheckTimer)
+      this._stallCheckTimer = null
     }
   }
 
-  protected _armIdleTimer(params: { modelId: string }): void {
-    const { modelId } = params
-    this._clearIdleTimer()
-    this._idleTimer = setTimeout(() => {
-      this._abortStalledJob({ modelId })
-    }, constant().localLlm.downloadIdleTimeoutMs)
-    this._idleTimer.unref()
-  }
-
-  protected _clearIdleTimer(): void {
-    if (this._idleTimer !== null) {
-      clearTimeout(this._idleTimer)
-      this._idleTimer = null
-    }
-  }
-
-  protected _createJob(params: { modelId: string; repoId: string; weightPath: string }): LocalDownloadJob {
-    const { modelId, repoId, weightPath } = params
+  protected _createJob(params: {
+    modelId: string
+    providerId: string
+    repoId: string
+    weightPath: string
+  }): LocalDownloadJob {
+    const { modelId, providerId, repoId, weightPath } = params
 
     return {
       abortController: new AbortController(),
       isCancelRequested: false,
+      isPausedWhileVerifying: false,
+      isPauseRequested: false,
+      isRequeued: false,
+      lastChunkAt: 0,
       modelId,
+      providerId,
       receivedBytes: 0,
       repoId,
       stallError: null,
@@ -261,7 +333,7 @@ export class LocalModelService {
 
   protected async _downloadJobModel(params: { job: LocalDownloadJob }): Promise<void> {
     const { job } = params
-    const repoInfo = await this._hub.fetchRepoInfo({ repoId: job.repoId })
+    const repoInfo = await this._fetchJobRepoInfo({ job })
     const expectedSizeBytes = this._resolveWeightSizeBytes({ repoId: job.repoId, repoInfo, weightPath: job.weightPath })
     const resumePlan = await this._prepareStaging({
       expectedSizeBytes,
@@ -272,7 +344,7 @@ export class LocalModelService {
     if (!resumePlan.isFinished) {
       await this._transferWeight({ job, repoInfo, resumePlan })
     }
-    this._assertJobIsNotCancelled({ modelId: job.modelId })
+    job.abortController.signal.throwIfAborted()
     await this._dal.writeStagingManifest({
       manifest: { isVerified: false, repoId: job.repoId, weightPath: job.weightPath },
       modelId: job.modelId,
@@ -288,16 +360,23 @@ export class LocalModelService {
       return
     }
     this._lastProgressEmittedAt = Date.now()
-    this.events.emit('downloadChange', {
+    this._emitDownloadChange({
       errorMessage: errorMessage ?? null,
       modelId: job.modelId,
       receivedBytes: job.receivedBytes,
+      repoId: job.repoId,
       state,
       totalBytes: job.totalBytes,
+      weightPath: job.weightPath,
     })
   }
 
   protected _emitDownloadChange(progress: LocalModelDownloadProgress): void {
+    if (progress.state === 'done') {
+      this._progressByModelId.delete(progress.modelId)
+    } else {
+      this._progressByModelId.set(progress.modelId, progress)
+    }
     this.events.emit('downloadChange', progress)
   }
 
@@ -307,6 +386,24 @@ export class LocalModelService {
     }
 
     return String(error)
+  }
+
+  // the hub takes no signal for this request, so an abort must not wait for its answer
+  protected async _fetchJobRepoInfo(params: { job: LocalDownloadJob }): Promise<HuggingFaceRepoInfo> {
+    const { job } = params
+    const { signal } = job.abortController
+    signal.throwIfAborted()
+    const aborted = new Promise<never>((_resolve, reject) => {
+      signal.addEventListener(
+        'abort',
+        () => {
+          reject(new Error(`The download of "${job.modelId}" was interrupted.`))
+        },
+        { once: true },
+      )
+    })
+
+    return await Promise.race([this._hub.fetchRepoInfo({ repoId: job.repoId }), aborted])
   }
 
   protected _findJob(params: { modelId: string }): LocalDownloadJob | undefined {
@@ -321,21 +418,24 @@ export class LocalModelService {
     })
   }
 
-  protected async _handleJobFailure(params: { error: unknown; modelId: string }): Promise<void> {
-    const { error, modelId } = params
-    const job = this._activeJob
-    const isCancelRequested = job?.isCancelRequested ?? false
-    if (isCancelRequested) {
-      await this._dal.removeDir({ dirPath: this._dal.resolveModelPath({ modelId }) })
-      await this._dal.removeStagingDir({ modelId })
+  protected async _handleJobFailure(params: { error: unknown; job: LocalDownloadJob }): Promise<void> {
+    const { error, job } = params
+    const { modelId } = job
+    if (job.isCancelRequested) {
+      await this._removeCancelledJobFiles({ modelId })
       this._emitActiveJobProgress({ state: 'cancelled' })
+
+      return
+    }
+    if (job.isPauseRequested) {
+      this._requeuePausedJob({ job })
 
       return
     }
     if (error instanceof HuggingFacePublicRepositoryNotFoundError) {
       await this._dal.removeStagingDir({ modelId })
     }
-    const failure = job?.stallError ?? error
+    const failure = job.stallError ?? error
     this._emitActiveJobProgress({ errorMessage: this._errorMessage(failure), state: 'error' })
   }
 
@@ -348,7 +448,8 @@ export class LocalModelService {
       this._emitActiveJobProgress({ state: 'downloading' })
       await this._downloadJobModel({ job })
     }
-    await this._verifyInstalledModel({ modelId: job.modelId })
+    job.abortController.signal.throwIfAborted()
+    await this._verifyInstalledModel({ job })
   }
 
   protected _isListedWeightPath(params: { filePath: string | null; weightPath: string }): boolean {
@@ -464,9 +565,9 @@ export class LocalModelService {
     if (job?.modelId !== modelId) {
       return
     }
-    this._armIdleTimer({ modelId })
-    this._activeJob = { ...job, receivedBytes: job.receivedBytes + byteLength }
-    const elapsedMs = Date.now() - this._lastProgressEmittedAt
+    job.lastChunkAt = Date.now()
+    job.receivedBytes += byteLength
+    const elapsedMs = job.lastChunkAt - this._lastProgressEmittedAt
     if (elapsedMs >= constant().localLlm.downloadProgressIntervalMs) {
       this._emitActiveJobProgress({ state: 'downloading' })
     }
@@ -502,6 +603,17 @@ export class LocalModelService {
     this._saveLlmProvidersIfChanged({ llmProviders, previousProviders })
   }
 
+  // never rejects: the cancellation has to be reported even when its files stay behind
+  protected async _removeCancelledJobFiles(params: { modelId: string }): Promise<void> {
+    const { modelId } = params
+    try {
+      await this._dal.removeDir({ dirPath: this._dal.resolveModelPath({ modelId }) })
+      await this._dal.removeStagingDir({ modelId })
+    } catch (error) {
+      logger().warn(`The files of the cancelled download of "${modelId}" could not be removed.`, error)
+    }
+  }
+
   protected async _removeStaleStagingFiles(params: {
     filePathsToKeep: string[]
     modelId: string
@@ -522,6 +634,29 @@ export class LocalModelService {
         return this._dal.removeFileIfExists({ filePath })
       }),
     )
+  }
+
+  // the job leaves the active slot before the event, so a listener already sees it as queued
+  protected _requeuePausedJob(params: { job: LocalDownloadJob }): void {
+    const { job } = params
+    const { modelId, providerId, receivedBytes, repoId, totalBytes, weightPath } = job
+    const requeuedJob = {
+      ...this._createJob({ modelId, providerId, repoId, weightPath }),
+      isRequeued: true,
+      receivedBytes,
+      totalBytes,
+    }
+    this._activeJob = null
+    this._queuedJobs = [requeuedJob, ...this._queuedJobs]
+    this._emitDownloadChange({
+      errorMessage: null,
+      modelId,
+      receivedBytes,
+      repoId,
+      state: 'queued',
+      totalBytes,
+      weightPath,
+    })
   }
 
   protected _resolveModelTitle(params: { manifest: LocalModelManifest | undefined; modelId: string }): string {
@@ -629,16 +764,18 @@ export class LocalModelService {
     try {
       await this._installJobModel({ job })
     } catch (error) {
-      await this._handleJobFailure({ error, modelId: job.modelId })
+      await this._handleJobFailure({ error, job })
     } finally {
-      this._clearIdleTimer()
-      this._activeJob = null
+      this._clearStallCheck()
+      if (this._activeJob === job) {
+        this._activeJob = null
+      }
     }
   }
 
   protected async _runNextJob(): Promise<void> {
     const job = this._queuedJobs.at(0)
-    if (job === undefined || this._activeJob !== null) {
+    if (job === undefined || this._activeJob !== null || this._isPaused) {
       return
     }
     this._queuedJobs = this._queuedJobs.slice(1)
@@ -669,7 +806,8 @@ export class LocalModelService {
     if (job === null) {
       return
     }
-    this._activeJob = { ...job, receivedBytes, totalBytes: totalBytes ?? job.totalBytes }
+    job.receivedBytes = receivedBytes
+    job.totalBytes = totalBytes ?? job.totalBytes
   }
 
   protected async _setProgressToInstalledSize(params: { modelId: string }): Promise<void> {
@@ -677,6 +815,19 @@ export class LocalModelService {
     const sizeBytes = await this._dal.listFileSizeBytes({ dirPath: this._dal.resolveModelPath({ modelId }) })
 
     this._setActiveJobProgress({ receivedBytes: sizeBytes, totalBytes: sizeBytes })
+  }
+
+  protected _startStallCheck(): void {
+    const job = this._activeJob
+    if (job === null) {
+      return
+    }
+    this._clearStallCheck()
+    job.lastChunkAt = Date.now()
+    this._stallCheckTimer = setInterval(() => {
+      this._abortStalledJob()
+    }, constant().localLlm.downloadStallCheckIntervalMs)
+    this._stallCheckTimer.unref()
   }
 
   protected async _toModel(params: { modelId: string }): Promise<LocalModel> {
@@ -700,6 +851,7 @@ export class LocalModelService {
     const { job, repoInfo, resumePlan } = params
     const { modelId, weightPath } = job
     const { filePath, partFilePath } = this._resolveStagingFilePaths({ modelId, weightPath })
+    job.abortController.signal.throwIfAborted()
     const download = await this._hub.openFileDownload({
       filePath: weightPath,
       repoId: job.repoId,
@@ -718,12 +870,18 @@ export class LocalModelService {
     this._emitActiveJobProgress({ state: 'downloading' })
   }
 
-  protected async _verifyInstalledModel(params: { modelId: string }): Promise<void> {
-    const { modelId } = params
+  protected async _verifyInstalledModel(params: { job: LocalDownloadJob }): Promise<void> {
+    const { job } = params
+    const { modelId } = job
     this._emitActiveJobProgress({ state: 'verifying' })
     try {
       await localEngineServiceSingleton().verifyModel({ modelId })
     } catch (error) {
+      if (job.isPausedWhileVerifying && !job.isCancelRequested) {
+        this._requeuePausedJob({ job })
+
+        return
+      }
       if (error instanceof LocalEngineStoppedError) {
         this._emitActiveJobProgress({ state: 'cancelled' })
 
@@ -734,9 +892,19 @@ export class LocalModelService {
     }
     await this._dal.markModelVerified({ modelId })
     const models = await this.listModels()
-    this._assertJobIsNotCancelled({ modelId })
+    job.abortController.signal.throwIfAborted()
+    this._allowDownloadedModel({ modelId, providerId: job.providerId })
     this._emitActiveJobProgress({ state: 'done' })
     this.events.emit('modelsChange', models)
+  }
+
+  protected _withAllowedModel(params: { modelId: string; provider: LlmProviderSettings }): LlmProviderSettings {
+    const { modelId, provider } = params
+    if (provider.kind !== LlmProviderKind.LOCAL || provider.allowedModels.includes(modelId)) {
+      return provider
+    }
+
+    return { ...provider, allowedModels: [...provider.allowedModels, modelId] }
   }
 
   protected _withoutAllowedModel(params: { modelId: string; provider: LlmProviderSettings }): LlmProviderSettings {
@@ -776,7 +944,7 @@ export class LocalModelService {
       throw new Error(`Hugging Face returned no content for "${job.weightPath}".`)
     }
     await this._prepareAppend({ partFilePath, statusCode: download.statusCode })
-    this._armIdleTimer({ modelId: job.modelId })
+    this._startStallCheck()
     try {
       await pipeline(
         Readable.fromWeb(download.body),
@@ -785,7 +953,7 @@ export class LocalModelService {
         { signal: job.abortController.signal },
       )
     } finally {
-      this._clearIdleTimer()
+      this._clearStallCheck()
     }
     this._emitActiveJobProgress({ state: 'downloading' })
   }

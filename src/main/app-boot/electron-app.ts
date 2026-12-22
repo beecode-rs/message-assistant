@@ -9,6 +9,7 @@ import { LocalEngineLifeCycle } from '#src/main/app-boot/init/local-engine-life-
 import { LoginItemLifeCycle } from '#src/main/app-boot/init/login-item-life-cycle'
 import { type MainWindowLifeCycle } from '#src/main/app-boot/init/main-window-life-cycle'
 import { PlatformLifeCycle } from '#src/main/app-boot/init/platform-life-cycle'
+import { PowerLifeCycle } from '#src/main/app-boot/init/power-life-cycle'
 import { ShortcutsLifeCycle } from '#src/main/app-boot/init/shortcuts-life-cycle'
 import { TrayLifeCycle } from '#src/main/app-boot/init/tray-life-cycle'
 import { UpdateCheckLifeCycle } from '#src/main/app-boot/init/update-check-life-cycle'
@@ -26,6 +27,9 @@ export class ElectronApp extends AppFlow {
     const windowGetter = (): BrowserWindow | null => {
       return mainWindow.getWindow()
     }
+    const showSettings = (): void => {
+      mainWindow.show()
+    }
     super(
       new UserDataMigrationLifeCycle(),
       new DalLifeCycle(),
@@ -34,12 +38,13 @@ export class ElectronApp extends AppFlow {
       grammarWindowLifeCycleSingleton(),
       askWindowLifeCycleSingleton(),
       [
-        new TrayLifeCycle({ windowGetter }),
+        new TrayLifeCycle({ showSettings }),
         new ShortcutsLifeCycle(),
-        new IpcLifeCycle({ askWindowGetter, grammarWindowGetter, windowGetter }),
+        new IpcLifeCycle({ askWindowGetter, grammarWindowGetter, showSettings, windowGetter }),
         new LoginItemLifeCycle(),
         new UpdateCheckLifeCycle(),
         new LocalEngineLifeCycle(),
+        new PowerLifeCycle(),
       ],
     )
   }

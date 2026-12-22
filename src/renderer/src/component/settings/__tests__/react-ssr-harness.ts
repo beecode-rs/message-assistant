@@ -16,6 +16,8 @@ const isCallable = (value: unknown): value is (...args: unknown[]) => unknown =>
 export class ReactSsrHarness {
   protected _effectCells: (EffectCell | undefined)[] = []
 
+  protected _effectCleanups: (() => void)[] = []
+
   protected _effectCursor = 0
 
   protected _isEffectFlushActive = false
@@ -70,6 +72,7 @@ export class ReactSsrHarness {
   }
 
   reset(): void {
+    this._effectCleanups = []
     this._effectCells = []
     this._effectCursor = 0
     this._isEffectFlushActive = false
@@ -77,6 +80,13 @@ export class ReactSsrHarness {
     this._pendingEffects = []
     this._stateCells = []
     this._stateCursor = 0
+  }
+
+  unmount(): void {
+    this._effectCleanups.forEach((cleanup) => {
+      cleanup()
+    })
+    this._effectCleanups = []
   }
 
   async toTrackedReact(params: {
@@ -106,7 +116,10 @@ export class ReactSsrHarness {
     this._isStateWrittenByEffect = false
     try {
       this._pendingEffects.forEach((effect) => {
-        effect()
+        const cleanup = effect()
+        if (typeof cleanup === 'function') {
+          this._effectCleanups.push(cleanup)
+        }
       })
     } finally {
       this._isEffectFlushActive = false

@@ -14,7 +14,8 @@
 // model did not finish, a cancelled request that never stops the engine (also not while another
 // request is in flight on it or queued behind its load), a timeout that stops the engine only while
 // nothing else is in flight, status events, an engine that dies on its own, idle unload (after the
-// configured seconds, only while nothing is in flight, restarted by a new request), the lock that
+// configured seconds, only while nothing is in flight, restarted by a new request, capped on battery and re-armed when
+// the power source changes), `stopIfIdle()` (only without an active request or verification), the lock that
 // serializes loads, `stop()` (idempotent, cancelling a request-driven load and a verification load,
 // never cancelling a request that only gets its turn once the stop is over), and `verifyModel`
 // (stopping the engine afterwards, failing with the stopped error when it is cancelled, keeping the
@@ -975,6 +976,147 @@ describe('LocalEngineService idle unload', () => {
     await vi.advanceTimersByTimeAsync(1)
     await flushAsyncWork()
     expect(mocks.serverStop).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('LocalEngineService idle unload on battery', () => {
+  const expectUnloadAfter = async (delayMs: number): Promise<void> => {
+    await vi.advanceTimersByTimeAsync(delayMs - 1)
+    expect(mocks.serverStop).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await flushAsyncWork()
+    expect(mocks.serverStop).toHaveBeenCalledTimes(1)
+  }
+
+  it.each([
+    { expectedMs: 30000, idleUnloadSeconds: 300 },
+    { expectedMs: 20000, idleUnloadSeconds: 20 },
+  ])(
+    'unloads after $expectedMs ms on battery when $idleUnloadSeconds seconds are configured',
+    async ({ expectedMs, idleUnloadSeconds }) => {
+      installModel('alpha')
+      const service = new LocalEngineService()
+      service.setOnBattery({ isOnBattery: true })
+      await service.complete(request({ idleUnloadSeconds }))
+
+      await expectUnloadAfter(expectedMs)
+    },
+  )
+
+  it('shortens an armed timer on battery, counting from when the engine became idle', async () => {
+    installModel('alpha')
+    const service = new LocalEngineService()
+    await service.complete(request({ idleUnloadSeconds: 300 }))
+    await vi.advanceTimersByTimeAsync(10000)
+
+    service.setOnBattery({ isOnBattery: true })
+
+    await expectUnloadAfter(20000)
+  })
+
+  it('unloads at once when the engine has already been idle longer than the battery cap', async () => {
+    installModel('alpha')
+    const service = new LocalEngineService()
+    await service.complete(request({ idleUnloadSeconds: 300 }))
+    await vi.advanceTimersByTimeAsync(100000)
+
+    service.setOnBattery({ isOnBattery: true })
+    await vi.advanceTimersByTimeAsync(0)
+    await flushAsyncWork()
+
+    expect(mocks.serverStop).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes back to the configured time on AC, counting from when the engine became idle', async () => {
+    installModel('alpha')
+    const service = new LocalEngineService()
+    service.setOnBattery({ isOnBattery: true })
+    await service.complete(request({ idleUnloadSeconds: 300 }))
+    await vi.advanceTimersByTimeAsync(10000)
+
+    service.setOnBattery({ isOnBattery: false })
+
+    await expectUnloadAfter(290000)
+  })
+
+  it('leaves the armed timer alone when the power source is reported unchanged', async () => {
+    installModel('alpha')
+    const service = new LocalEngineService()
+    await service.complete(request({ idleUnloadSeconds: 30 }))
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+
+    service.setOnBattery({ isOnBattery: false })
+
+    expect(setTimeoutSpy).not.toHaveBeenCalled()
+    setTimeoutSpy.mockRestore()
+    await expectUnloadAfter(30000)
+  })
+
+  it('arms no timer when the power source changes while nothing is loaded', () => {
+    const service = new LocalEngineService()
+
+    service.setOnBattery({ isOnBattery: true })
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('LocalEngineService.stopIfIdle', () => {
+  it('unloads an idle engine and clears its idle timer', async () => {
+    installModel('alpha')
+    const service = new LocalEngineService()
+    await service.complete(request())
+
+    await service.stopIfIdle()
+
+    expect(mocks.serverStop).toHaveBeenCalledTimes(1)
+    expect(service.getStatus()).toEqual(idleStatus)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('leaves the engine to a request that is still loading it', async () => {
+    installModel('alpha')
+    const held = holdServerStart()
+    const service = new LocalEngineService()
+
+    const pending = service.complete(request())
+    await waitFor({ condition: () => mocks.serverStart.mock.calls.length === 1, label: 'the load to begin' })
+    const isLoadCancelled = mocks.serverStart.mock.calls[0]?.[0].isLoadCancelled as () => boolean
+    await service.stopIfIdle()
+
+    expect(isLoadCancelled()).toBe(false)
+    held.releaseAll()
+    await expect(pending).resolves.toBe('An answer.')
+    expect(mocks.serverStop).not.toHaveBeenCalled()
+  })
+
+  it('does not cancel a running verification', async () => {
+    installModel('alpha')
+    const held = holdServerStart()
+    const service = new LocalEngineService()
+
+    const verifying = service.verifyModel({ modelId: 'alpha' })
+    await waitFor({
+      condition: () => mocks.serverStart.mock.calls.length === 1,
+      label: 'the verification load to begin',
+    })
+    const isLoadCancelled = mocks.serverStart.mock.calls[0]?.[0].isLoadCancelled as () => boolean
+    await service.stopIfIdle()
+
+    expect(isLoadCancelled()).toBe(false)
+    expect(mocks.serverStop).not.toHaveBeenCalled()
+    held.releaseAll()
+    await expect(verifying).resolves.toBeUndefined()
+  })
+
+  it('does nothing while nothing is loaded', async () => {
+    const service = new LocalEngineService()
+    const stop = vi.spyOn(service, 'stop')
+
+    await service.stopIfIdle()
+
+    expect(stop).not.toHaveBeenCalled()
+    expect(mocks.serverStop).not.toHaveBeenCalled()
   })
 })
 

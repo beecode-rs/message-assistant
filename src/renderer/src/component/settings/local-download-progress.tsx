@@ -31,7 +31,7 @@ export function LocalDownloadProgress(props: {
       return FILL_CLASS_NAME
     }
 
-    return `${FILL_CLASS_NAME} animate-pulse`
+    return `${FILL_CLASS_NAME} motion-safe:animate-pulse`
   }
 
   function getPercent(): number {

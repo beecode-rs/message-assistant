@@ -70,6 +70,7 @@ export const constant = singletonPattern(() => {
     localLlm: {
       downloadIdleTimeoutMs: 30000,
       downloadProgressIntervalMs: 500,
+      downloadStallCheckIntervalMs: 5000,
       engineReadyTimeoutMs: 180000,
       engineReasoningBudget: { disabled: 0, unlimited: -1 },
       engineStopTimeoutMs: 5000,
@@ -79,6 +80,7 @@ export const constant = singletonPattern(() => {
       huggingFaceApiBaseUrl: 'https://huggingface.co/api/models',
       huggingFaceRequestTimeoutMs: 30000,
       huggingFaceResolveBaseUrl: 'https://huggingface.co',
+      idleUnloadOnBatteryMaxSeconds: 30,
       requestTemperature: 0,
       resourcesFolderName: 'llama-cpp',
       serverFileName: 'llama-server',
@@ -100,10 +102,14 @@ export const constant = singletonPattern(() => {
         'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Automation',
       automationTccService: 'AppleEvents',
       fallbackBundleId: 'com.message-assistant.app',
+      probeTimeoutMs: 30000,
     },
     mainWindow: {
       darkBackground: '#101816',
       lightBackground: '#F4F7F5',
+    },
+    power: {
+      downloadResumeDelayMs: 5000,
     },
     projectName: packageJson.name,
     projectVersion: packageJson.version,
@@ -127,6 +133,9 @@ export const constant = singletonPattern(() => {
     },
     update: {
       checkTimeoutMs: 10000,
+      downloadIdleTimeoutMs: 30000,
+      downloadProgressIntervalMs: 500,
+      downloadStallCheckIntervalMs: 5000,
       latestReleaseApiUrl: 'https://api.github.com/repos/beecode-rs/message-assistant/releases/latest',
     },
   })

@@ -1,5 +1,5 @@
 import { RefreshCw, RotateCcw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api } from '#src/renderer/src/api'
 import { ConfirmDialog } from '#src/renderer/src/component/ui/confirm-dialog'
@@ -8,12 +8,14 @@ import { SettingsGroup } from '#src/renderer/src/component/ui/settings-group'
 import { platformSingleton } from '#src/renderer/src/lib/platform'
 import { MacPermission, type MacPermissionResetResult } from '#src/shared/types'
 
-type PermissionStatus = 'checking' | 'granted' | 'missing'
+type PermissionStatus = 'checking' | 'granted' | 'missing' | 'unknown'
 
 interface ResetOutcome {
   message: string
   success: boolean
 }
+
+const PERMISSION_RECHECK_MIN_INTERVAL_MS = 1000
 
 const ALL_PERMISSIONS = [MacPermission.ACCESSIBILITY, MacPermission.AUTOMATION]
 
@@ -35,6 +37,9 @@ export function GeneralTabPermissions(): React.JSX.Element {
   const [isResetting, setIsResetting] = useState(false)
   const [resetOutcome, setResetOutcome] = useState<ResetOutcome | null>(null)
   const [isDevBuild, setIsDevBuild] = useState(false)
+  const latestCheckRef = useRef<Promise<void> | null>(null)
+  const lastCheckStartedAtRef = useRef(0)
+  const isRecheckPendingRef = useRef(false)
 
   useEffect(() => {
     if (!isMac) {
@@ -44,17 +49,18 @@ export function GeneralTabPermissions(): React.JSX.Element {
     // Re-check when the user returns from System Settings, so a freshly granted
     // permission flips to green without clicking "Check again".
     const onFocus = (): void => {
-      void checkPermissions()
+      checkPermissionsOnReturn()
     }
     const onVisibilityChange = (): void => {
       if (document.visibilityState === 'visible') {
-        void checkPermissions()
+        checkPermissionsOnReturn()
       }
     }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisibilityChange)
 
     return () => {
+      isRecheckPendingRef.current = false
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
@@ -134,17 +140,56 @@ export function GeneralTabPermissions(): React.JSX.Element {
     </>
   )
 
+  function checkPermissionsOnReturn(): void {
+    if (Date.now() - lastCheckStartedAtRef.current < PERMISSION_RECHECK_MIN_INTERVAL_MS) {
+      return
+    }
+    if (latestCheckRef.current !== null) {
+      isRecheckPendingRef.current = true
+
+      return
+    }
+
+    void checkPermissions()
+  }
+
   async function checkPermissions(): Promise<void> {
+    const check = runPermissionCheck({ previousCheck: latestCheckRef.current })
+    latestCheckRef.current = check
+    await check
+    if (latestCheckRef.current !== check) {
+      return
+    }
+    latestCheckRef.current = null
+    if (isRecheckPendingRef.current) {
+      await checkPermissions()
+    }
+  }
+
+  async function runPermissionCheck(params: { previousCheck: Promise<void> | null }): Promise<void> {
+    const { previousCheck } = params
+    if (previousCheck !== null) {
+      await previousCheck
+    }
+    lastCheckStartedAtRef.current = Date.now()
+    isRecheckPendingRef.current = false
     setStatuses({
       [MacPermission.ACCESSIBILITY]: 'checking',
       [MacPermission.AUTOMATION]: 'checking',
     })
-    const { isDevBuild: isDev, missingMacPermissions: missing } = await api.checkMacPermissions()
-    setIsDevBuild(isDev)
-    setStatuses({
-      [MacPermission.ACCESSIBILITY]: missing.includes(MacPermission.ACCESSIBILITY) ? 'missing' : 'granted',
-      [MacPermission.AUTOMATION]: missing.includes(MacPermission.AUTOMATION) ? 'missing' : 'granted',
-    })
+    try {
+      const { isDevBuild: isDev, missingMacPermissions: missing } = await api.checkMacPermissions()
+      setIsDevBuild(isDev)
+      setStatuses({
+        [MacPermission.ACCESSIBILITY]: missing.includes(MacPermission.ACCESSIBILITY) ? 'missing' : 'granted',
+        [MacPermission.AUTOMATION]: missing.includes(MacPermission.AUTOMATION) ? 'missing' : 'granted',
+      })
+    } catch {
+      setStatuses({
+        [MacPermission.ACCESSIBILITY]: 'unknown',
+        [MacPermission.AUTOMATION]: 'unknown',
+      })
+    }
   }
 
   async function resetPermissions(): Promise<void> {
@@ -194,13 +239,16 @@ function resolveDotClassName(params: { status: PermissionStatus }): string {
   const base = 'h-2 w-2 rounded-full'
   switch (params.status) {
     case 'checking': {
-      return `${base} bg-text/30 animate-pulse`
+      return `${base} bg-text/30 motion-safe:animate-pulse`
     }
     case 'granted': {
       return `${base} bg-emerald-500`
     }
     case 'missing': {
       return `${base} bg-red-500`
+    }
+    case 'unknown': {
+      return `${base} bg-text/30`
     }
     default: {
       return `${base} bg-text/30`

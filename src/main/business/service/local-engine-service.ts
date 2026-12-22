@@ -31,9 +31,15 @@ export class LocalEngineService {
 
   protected readonly _dal = new LocalModelDal()
 
+  protected _idleStartedAt = 0
+
+  protected _idleUnloadSeconds = 0
+
   protected _idleUnloadTimer: NodeJS.Timeout | null = null
 
   protected _inFlightRequestCount = 0
+
+  protected _isOnBattery = false
 
   protected _loadedModelId: string | null = null
 
@@ -100,6 +106,26 @@ export class LocalEngineService {
     return this._session?.modelId === modelId
   }
 
+  setOnBattery(params: { isOnBattery: boolean }): void {
+    const { isOnBattery } = params
+    if (this._isOnBattery === isOnBattery) {
+      return
+    }
+    this._isOnBattery = isOnBattery
+    if (this._idleUnloadTimer === null) {
+      return
+    }
+    this._clearIdleUnloadTimer()
+    this._armIdleUnloadTimer()
+  }
+
+  async stopIfIdle(): Promise<void> {
+    if (this._hasPendingWork() || this._session === null) {
+      return
+    }
+    await this.stop()
+  }
+
   async stop(): Promise<void> {
     this._clearIdleUnloadTimer()
     const stopGeneration = this._stopGeneration + 1
@@ -131,6 +157,16 @@ export class LocalEngineService {
     const { stopGeneration } = params
     this._appliedStopGeneration = stopGeneration
     await this._stopServer()
+  }
+
+  protected _armIdleUnloadTimer(): void {
+    const idleMs = Date.now() - this._idleStartedAt
+    const delayMs = Math.max(this._resolveIdleUnloadSeconds() * 1000 - idleMs, 0)
+    this._idleUnloadTimer = setTimeout(() => {
+      this._idleUnloadTimer = null
+      void this.stop()
+    }, delayMs)
+    this._idleUnloadTimer.unref()
   }
 
   protected _assertAnswerIsComplete(params: { finishReason: string | undefined }): void {
@@ -232,15 +268,12 @@ export class LocalEngineService {
   protected _endRequest(params: { idleUnloadSeconds: number }): void {
     const { idleUnloadSeconds } = params
     this._activeRequestCount -= 1
-    const hasPendingWork = this._activeRequestCount > 0 || this._verificationCount > 0
-    if (hasPendingWork || this._session === null) {
+    if (this._hasPendingWork() || this._session === null) {
       return
     }
-    this._idleUnloadTimer = setTimeout(() => {
-      this._idleUnloadTimer = null
-      void this.stop()
-    }, idleUnloadSeconds * 1000)
-    this._idleUnloadTimer.unref()
+    this._idleStartedAt = Date.now()
+    this._idleUnloadSeconds = idleUnloadSeconds
+    this._armIdleUnloadTimer()
   }
 
   protected async _ensureServerIsLoaded(params: {
@@ -262,6 +295,10 @@ export class LocalEngineService {
     const { exitCode } = params
     logger().warn(`The local LLM engine stopped unexpectedly (exit code ${String(exitCode)}).`)
     this._clearSession()
+  }
+
+  protected _hasPendingWork(): boolean {
+    return this._activeRequestCount > 0 || this._verificationCount > 0
   }
 
   protected _hasRequestTimedOut(params: { signal: AbortSignal; startedAt: number; timeoutMs: number }): boolean {
@@ -453,6 +490,14 @@ export class LocalEngineService {
     }
 
     return await this._requestInFlight({ session, signal, system, timeoutMs, user })
+  }
+
+  protected _resolveIdleUnloadSeconds(): number {
+    if (!this._isOnBattery) {
+      return this._idleUnloadSeconds
+    }
+
+    return Math.min(this._idleUnloadSeconds, constant().localLlm.idleUnloadOnBatteryMaxSeconds)
   }
 
   protected _resolveAnswer(params: { response: LlamaCppChatCompletionResponse }): string {

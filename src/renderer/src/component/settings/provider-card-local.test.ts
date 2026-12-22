@@ -188,10 +188,15 @@ describe('ProviderCard Local kind', () => {
     const manager = renderedTreeUtil.getRequiredElement<{
       allowedModels: string[]
       onChange: (allowedModels: string[]) => void
+      providerId: string
       providerName: string
     }>({ node: renderCard(allowedProvider).tree, type: LocalModelManager })
 
-    expect(manager.props).toMatchObject({ allowedModels: ['gemma-4-12b-it-qat-q4_0'], providerName: 'This Mac' })
+    expect(manager.props).toMatchObject({
+      allowedModels: ['gemma-4-12b-it-qat-q4_0'],
+      providerId: 'p1',
+      providerName: 'This Mac',
+    })
 
     manager.props.onChange(['gemma-4-e4b_q4_0-it'])
 

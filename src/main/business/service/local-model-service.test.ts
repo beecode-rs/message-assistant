@@ -4,14 +4,15 @@
 // real: the Hugging Face hub, the engine service singleton, the settings DAL, the platform check
 // and the logger are mocked, while the model DAL runs against the real file system in a throwaway
 // user data folder and the downloaded bytes really flow through the staging pipeline (`.part`
-// file, revision marker, rename, move). The job clock (the stall timeout) runs on fake timers.
+// file, revision marker, rename, move). The job clock (the stall check) runs on fake timers.
 // Covered: model titles for catalog, custom and manifest-less models, pruning of allowed models
 // that are no longer on disk, repository inspection (bare id, file link, downloaded files, no GGUF),
 // the download job through queued, downloading, verifying and done, resume from a `.part` file and
 // restart when the revision marker differs, the failure paths (network, stalled stream, broken
 // stream, incomplete file, failed verification, verification the app stopped), the manifest flag
 // that keeps a model out of the list until the engine proved it loads (and the verification-only
-// job that finishes one), cancelling queued and running jobs, and removing a model.
+// job that finishes one), cancelling queued and running jobs, removing a model, pausing and
+// resuming the downloads around a system sleep, and the snapshot of the downloads.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -114,6 +115,12 @@ const SECOND_MODEL_ID = 'beta-model'
 const SECOND_REPO_ID = 'owner/beta'
 
 const WEIGHT_PATH = 'model.gguf'
+
+const PROVIDER_ID = 'p-native'
+
+const SOURCE = { repoId: REPO_ID, weightPath: WEIGHT_PATH }
+
+const SECOND_SOURCE = { repoId: SECOND_REPO_ID, weightPath: WEIGHT_PATH }
 
 const appleSiliconReason = 'Local models run only on Macs with Apple Silicon.'
 
@@ -345,6 +352,7 @@ const downloadModel = async (params: {
   const modelId = params.modelId ?? MODEL_ID
   void params.service.download({
     modelId,
+    providerId: PROVIDER_ID,
     repoId: params.repoId ?? REPO_ID,
     weightPath: params.weightPath ?? WEIGHT_PATH,
   })
@@ -374,7 +382,7 @@ beforeEach(() => {
   mocks.unsupportedReason = null
   mocks.userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'message-assistant-local-model-service-'))
   answerWithWeights()
-  vi.useFakeTimers({ toFake: ['clearTimeout', 'setTimeout'] })
+  vi.useFakeTimers({ toFake: ['clearInterval', 'clearTimeout', 'Date', 'setInterval', 'setTimeout'] })
 })
 
 afterEach(() => {
@@ -684,13 +692,16 @@ describe('LocalModelService.download', () => {
     const service = new LocalModelService()
     const recorder = recordEvents(service)
 
-    await expect(service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })).resolves.toBe(true)
+    await expect(
+      service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH }),
+    ).resolves.toBe(true)
     await waitForDownloadEnd(recorder, MODEL_ID)
 
     expect(distinctStatesOf(recorder, MODEL_ID)).toEqual(['queued', 'downloading', 'verifying', 'done'])
     expect(lastProgressOf(recorder, MODEL_ID)).toEqual({
       errorMessage: null,
       modelId: MODEL_ID,
+      ...SOURCE,
       receivedBytes: 8,
       totalBytes: 8,
       state: 'done',
@@ -730,13 +741,16 @@ describe('LocalModelService.download', () => {
     const service = new LocalModelService()
     const recorder = recordEvents(service)
 
-    await expect(service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })).resolves.toBe(true)
+    await expect(
+      service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH }),
+    ).resolves.toBe(true)
     await waitForDownloadEnd(recorder, MODEL_ID)
 
     expect(distinctStatesOf(recorder, MODEL_ID)).toEqual(['queued', 'verifying', 'done'])
     expect(lastProgressOf(recorder, MODEL_ID)).toEqual({
       errorMessage: null,
       modelId: MODEL_ID,
+      ...SOURCE,
       receivedBytes: reportedSizeBytes,
       state: 'done',
       totalBytes: reportedSizeBytes,
@@ -770,6 +784,7 @@ describe('LocalModelService.download', () => {
     expect(progress).toMatchObject({
       errorMessage: 'The engine could not load this model: llama-server exited with code 1',
       modelId: MODEL_ID,
+      ...SOURCE,
       state: 'error',
     })
     expect(mocks.openFileDownload).not.toHaveBeenCalled()
@@ -780,19 +795,19 @@ describe('LocalModelService.download', () => {
     const service = new LocalModelService()
     const recorder = recordEvents(service)
 
-    expect(() => service.download({ modelId: 'UPPER', repoId: REPO_ID, weightPath: WEIGHT_PATH })).toThrow(
-      '"UPPER" is not a valid model id, so it cannot be downloaded.',
-    )
+    expect(() =>
+      service.download({ modelId: 'UPPER', providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH }),
+    ).toThrow('"UPPER" is not a valid model id, so it cannot be downloaded.')
 
     installModel({ modelId: 'alpha' })
-    expect(() => service.download({ modelId: 'alpha', repoId: REPO_ID, weightPath: WEIGHT_PATH })).toThrow(
-      '"alpha" is already downloaded.',
-    )
+    expect(() =>
+      service.download({ modelId: 'alpha', providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH }),
+    ).toThrow('"alpha" is already downloaded.')
 
     mocks.unsupportedReason = appleSiliconReason
-    expect(() => service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })).toThrow(
-      appleSiliconReason,
-    )
+    expect(() =>
+      service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH }),
+    ).toThrow(appleSiliconReason)
 
     expect(recorder.downloads).toEqual([])
     expect(mocks.fetchRepoInfo).not.toHaveBeenCalled()
@@ -811,10 +826,10 @@ describe('LocalModelService.download', () => {
     const service = new LocalModelService()
     const recorder = recordEvents(service)
 
-    void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
-    expect(() => service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })).toThrow(
-      `"${MODEL_ID}" is already queued or downloading.`,
-    )
+    void service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
+    expect(() =>
+      service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH }),
+    ).toThrow(`"${MODEL_ID}" is already queued or downloading.`)
 
     release()
     await waitForDownloadEnd(recorder, MODEL_ID)
@@ -834,8 +849,13 @@ describe('LocalModelService.download', () => {
     const service = new LocalModelService()
     const recorder = recordEvents(service)
 
-    void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
-    void service.download({ modelId: SECOND_MODEL_ID, repoId: SECOND_REPO_ID, weightPath: WEIGHT_PATH })
+    void service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
+    void service.download({
+      modelId: SECOND_MODEL_ID,
+      providerId: PROVIDER_ID,
+      repoId: SECOND_REPO_ID,
+      weightPath: WEIGHT_PATH,
+    })
     expect(statesOf(recorder, SECOND_MODEL_ID)).toEqual(['queued'])
     expect(mocks.fetchRepoInfo).toHaveBeenCalledTimes(1)
 
@@ -865,6 +885,7 @@ describe('LocalModelService.download', () => {
     expect(progressesOf(recorder, MODEL_ID)).toContainEqual({
       errorMessage: null,
       modelId: MODEL_ID,
+      ...SOURCE,
       receivedBytes: 4,
       totalBytes: 8,
       state: 'downloading',
@@ -975,6 +996,7 @@ describe('LocalModelService.download', () => {
     expect(progress).toEqual({
       errorMessage: 'Could not reach Hugging Face. Check your internet connection and try again.',
       modelId: MODEL_ID,
+      ...SOURCE,
       receivedBytes: 4,
       totalBytes: 8,
       state: 'error',
@@ -1041,6 +1063,7 @@ describe('LocalModelService.download', () => {
     expect(progress).toEqual({
       errorMessage: `The download of "${WEIGHT_PATH}" is incomplete: 3 of 8 bytes were saved. Try again to resume it.`,
       modelId: MODEL_ID,
+      ...SOURCE,
       receivedBytes: 3,
       totalBytes: 8,
       state: 'error',
@@ -1059,9 +1082,9 @@ describe('LocalModelService.download', () => {
     })
     const service = new LocalModelService()
     const recorder = recordEvents(service)
-    void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
+    void service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
 
-    // the idle timer of the job is armed and the first bytes have reached the disk
+    // the stall check of the job is running and the first bytes have reached the disk
     await waitFor({ condition: () => vi.getTimerCount() === 1, label: 'the download to start receiving' })
     await waitFor({
       condition: () => {
@@ -1076,6 +1099,7 @@ describe('LocalModelService.download', () => {
     expect(lastProgressOf(recorder, MODEL_ID)).toEqual({
       errorMessage: 'The download stopped because no data arrived for 30 seconds. Try again to resume it.',
       modelId: MODEL_ID,
+      ...SOURCE,
       receivedBytes: 4,
       totalBytes: 8,
       state: 'error',
@@ -1095,6 +1119,7 @@ describe('LocalModelService.download', () => {
     expect(progress).toEqual({
       errorMessage: 'The engine could not load this model: llama-server exited with code 1',
       modelId: MODEL_ID,
+      ...SOURCE,
       receivedBytes: 8,
       totalBytes: 8,
       state: 'error',
@@ -1115,6 +1140,7 @@ describe('LocalModelService.download', () => {
     expect(progress).toEqual({
       errorMessage: null,
       modelId: MODEL_ID,
+      ...SOURCE,
       receivedBytes: 8,
       state: 'cancelled',
       totalBytes: 8,
@@ -1156,6 +1182,7 @@ describe('LocalModelService.download', () => {
     expect(progress).toEqual({
       errorMessage: `"${WEIGHT_PATH}" is no longer in the Hugging Face repository "${REPO_ID}".`,
       modelId: MODEL_ID,
+      ...SOURCE,
       receivedBytes: 0,
       totalBytes: 0,
       state: 'error',
@@ -1197,14 +1224,20 @@ describe('LocalModelService.download', () => {
     )
     const service = new LocalModelService()
     const recorder = recordEvents(service)
-    void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
-    void service.download({ modelId: SECOND_MODEL_ID, repoId: SECOND_REPO_ID, weightPath: WEIGHT_PATH })
+    void service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
+    void service.download({
+      modelId: SECOND_MODEL_ID,
+      providerId: PROVIDER_ID,
+      repoId: SECOND_REPO_ID,
+      weightPath: WEIGHT_PATH,
+    })
 
     await expect(service.cancelDownload({ modelId: SECOND_MODEL_ID })).resolves.toBe(true)
 
     expect(lastProgressOf(recorder, SECOND_MODEL_ID)).toEqual({
       errorMessage: null,
       modelId: SECOND_MODEL_ID,
+      ...SECOND_SOURCE,
       receivedBytes: 0,
       state: 'cancelled',
       totalBytes: 0,
@@ -1236,7 +1269,7 @@ describe('LocalModelService.download', () => {
     })
     const service = new LocalModelService()
     const recorder = recordEvents(service)
-    void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
+    void service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
     await waitFor({ condition: () => vi.getTimerCount() === 1, label: 'the download to start receiving' })
 
     await expect(service.cancelDownload({ modelId: MODEL_ID })).resolves.toBe(true)
@@ -1245,6 +1278,7 @@ describe('LocalModelService.download', () => {
     expect(lastProgressOf(recorder, MODEL_ID)).toMatchObject({
       errorMessage: null,
       modelId: MODEL_ID,
+      ...SOURCE,
       state: 'cancelled',
     })
     expect(fs.existsSync(stagingPath(MODEL_ID))).toBe(false)
@@ -1328,7 +1362,7 @@ describe('LocalModelService.removeModel', () => {
     })
     const service = new LocalModelService()
     const recorder = recordEvents(service)
-    void service.download({ modelId: MODEL_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
+    void service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
     await waitFor({ condition: () => vi.getTimerCount() === 1, label: 'the download to start receiving' })
 
     // the model was never installed, so there is nothing to remove, but its download is stopped
@@ -1338,5 +1372,405 @@ describe('LocalModelService.removeModel', () => {
     expect(lastProgressOf(recorder, MODEL_ID)?.state).toBe('cancelled')
     expect(fs.existsSync(stagingPath(MODEL_ID))).toBe(false)
     expect(fs.existsSync(modelPath(MODEL_ID))).toBe(false)
+  })
+})
+
+// the first answer sends the given bytes and then nothing more, later answers serve the rest
+const answerWithStalledStart = (): void => {
+  mocks.openFileDownload.mockImplementationOnce(() => {
+    return Promise.resolve({ body: streamOf({ chunks: [Buffer.from('abcd')], isEndless: true }), statusCode: 200 })
+  })
+}
+
+const waitForPartBytes = (modelId: string, sizeBytes: number): Promise<void> => {
+  return waitFor({
+    condition: () => {
+      return fs.existsSync(partPath(modelId)) && fs.statSync(partPath(modelId)).size === sizeBytes
+    },
+    label: `${String(sizeBytes)} bytes of "${modelId}" to be written`,
+  })
+}
+
+const waitForState = (recorder: Recorder, modelId: string, state: string): Promise<void> => {
+  return waitFor({
+    condition: () => lastProgressOf(recorder, modelId)?.state === state,
+    label: `"${modelId}" to be ${state}`,
+  })
+}
+
+// starts a download that has received half of the file and waits for more
+const startStalledDownload = async (): Promise<{ recorder: Recorder; service: LocalModelService }> => {
+  answerWithStalledStart()
+  const service = new LocalModelService()
+  const recorder = recordEvents(service)
+  void service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
+  await waitForPartBytes(MODEL_ID, 4)
+
+  return { recorder, service }
+}
+
+const queuedHalfway: LocalModelDownloadProgress = {
+  errorMessage: null,
+  modelId: MODEL_ID,
+  ...SOURCE,
+  receivedBytes: 4,
+  state: 'queued',
+  totalBytes: 8,
+}
+
+describe('LocalModelService stall check', () => {
+  it('keeps a download that receives a chunk within every idle timeout', async () => {
+    let controller: ReadableStreamDefaultController<Uint8Array> | undefined
+    mocks.openFileDownload.mockResolvedValue({
+      body: new ReadableStream<Uint8Array>({
+        start: (streamController) => {
+          controller = streamController
+        },
+      }),
+      statusCode: 200,
+    })
+    const service = new LocalModelService()
+    const recorder = recordEvents(service)
+    void service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
+    await waitFor({ condition: () => vi.getTimerCount() === 1, label: 'the download to start receiving' })
+
+    for (const [index, byte] of [...FULL_WEIGHTS].entries()) {
+      await vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS - 1000)
+      controller?.enqueue(Uint8Array.of(byte))
+      await waitForPartBytes(MODEL_ID, index + 1)
+    }
+    controller?.close()
+    await waitForDownloadEnd(recorder, MODEL_ID)
+
+    expect(lastProgressOf(recorder, MODEL_ID)?.state).toBe('done')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('LocalModelService.pauseDownloads and resumeDownloads', () => {
+  it('requeues a running download without an error and resumes it from the partial file', async () => {
+    const { recorder, service } = await startStalledDownload()
+
+    service.pauseDownloads()
+    service.pauseDownloads()
+    await waitForState(recorder, MODEL_ID, 'queued')
+
+    expect(lastProgressOf(recorder, MODEL_ID)).toEqual(queuedHalfway)
+    expect(fs.readFileSync(partPath(MODEL_ID), 'utf8')).toBe('abcd')
+    expect(vi.getTimerCount()).toBe(0)
+
+    service.resumeDownloads()
+    service.resumeDownloads()
+    await waitForDownloadEnd(recorder, MODEL_ID)
+
+    expect(mocks.openFileDownload).toHaveBeenCalledTimes(2)
+    expect(mocks.openFileDownload).toHaveBeenLastCalledWith(expect.objectContaining({ startByte: 4 }))
+    expect(distinctStatesOf(recorder, MODEL_ID)).toEqual([
+      'queued',
+      'downloading',
+      'queued',
+      'downloading',
+      'verifying',
+      'done',
+    ])
+    expect(installedWeights(MODEL_ID)).toEqual(FULL_WEIGHTS)
+  })
+
+  it('runs the job exactly once when resumed before the paused transfer has unwound', async () => {
+    const { recorder, service } = await startStalledDownload()
+
+    service.pauseDownloads()
+    service.resumeDownloads()
+    await waitForDownloadEnd(recorder, MODEL_ID)
+
+    expect(mocks.openFileDownload).toHaveBeenCalledTimes(2)
+    expect(mocks.engineVerifyModel).toHaveBeenCalledTimes(1)
+    expect(lastProgressOf(recorder, MODEL_ID)?.state).toBe('done')
+    expect(installedWeights(MODEL_ID)).toEqual(FULL_WEIGHTS)
+  })
+
+  it('pauses while the repository info is still being fetched, without waiting for the answer', async () => {
+    mocks.fetchRepoInfo.mockImplementationOnce(() => new Promise(() => {}))
+    const service = new LocalModelService()
+    const recorder = recordEvents(service)
+    void service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
+
+    service.pauseDownloads()
+    await waitFor({ condition: () => statesOf(recorder, MODEL_ID).at(-1) === 'queued', label: 'the pause' })
+    expect(mocks.openFileDownload).not.toHaveBeenCalled()
+
+    service.resumeDownloads()
+    await waitForDownloadEnd(recorder, MODEL_ID)
+
+    expect(mocks.fetchRepoInfo).toHaveBeenCalledTimes(2)
+    expect(lastProgressOf(recorder, MODEL_ID)?.state).toBe('done')
+  })
+
+  it('leaves a model that is being verified alone', async () => {
+    let finishVerifying = (): void => {}
+    mocks.engineVerifyModel.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishVerifying = resolve
+        }),
+    )
+    const service = new LocalModelService()
+    const recorder = recordEvents(service)
+    void service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
+    await waitForState(recorder, MODEL_ID, 'verifying')
+
+    service.pauseDownloads()
+    finishVerifying()
+    await waitForDownloadEnd(recorder, MODEL_ID)
+
+    expect(distinctStatesOf(recorder, MODEL_ID)).toEqual(['queued', 'downloading', 'verifying', 'done'])
+  })
+
+  it('does not start a queued job while paused', async () => {
+    const service = new LocalModelService()
+    const recorder = recordEvents(service)
+
+    service.pauseDownloads()
+    await service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, repoId: REPO_ID, weightPath: WEIGHT_PATH })
+    await flushAsyncWork()
+
+    expect(statesOf(recorder, MODEL_ID)).toEqual(['queued'])
+    expect(mocks.fetchRepoInfo).not.toHaveBeenCalled()
+
+    service.resumeDownloads()
+    await waitForDownloadEnd(recorder, MODEL_ID)
+    expect(lastProgressOf(recorder, MODEL_ID)?.state).toBe('done')
+  })
+
+  it.each(['cancelDownload', 'removeModel'] as const)('removes what a paused job staged on %s', async (method) => {
+    const { recorder, service } = await startStalledDownload()
+    service.pauseDownloads()
+    await waitForState(recorder, MODEL_ID, 'queued')
+
+    await service[method]({ modelId: MODEL_ID })
+
+    expect(lastProgressOf(recorder, MODEL_ID)?.state).toBe('cancelled')
+    expect(fs.existsSync(stagingPath(MODEL_ID))).toBe(false)
+    service.resumeDownloads()
+    await flushAsyncWork()
+    expect(mocks.openFileDownload).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels a job whose pause has not unwound yet', async () => {
+    const { recorder, service } = await startStalledDownload()
+
+    service.pauseDownloads()
+    await service.cancelDownload({ modelId: MODEL_ID })
+    await waitForDownloadEnd(recorder, MODEL_ID)
+
+    expect(lastProgressOf(recorder, MODEL_ID)?.state).toBe('cancelled')
+    expect(fs.existsSync(stagingPath(MODEL_ID))).toBe(false)
+  })
+})
+
+describe('LocalModelService.listDownloads', () => {
+  it('holds the running and queued jobs with their current bytes, also while paused', async () => {
+    const { recorder, service } = await startStalledDownload()
+    await service.download({
+      modelId: SECOND_MODEL_ID,
+      providerId: PROVIDER_ID,
+      repoId: SECOND_REPO_ID,
+      weightPath: WEIGHT_PATH,
+    })
+    const second = {
+      errorMessage: null,
+      modelId: SECOND_MODEL_ID,
+      ...SECOND_SOURCE,
+      receivedBytes: 0,
+      state: 'queued',
+      totalBytes: 0,
+    }
+
+    expect(service.listDownloads()).toEqual([{ ...queuedHalfway, state: 'downloading' }, second])
+
+    service.pauseDownloads()
+    await waitForState(recorder, MODEL_ID, 'queued')
+
+    expect(service.listDownloads()).toEqual([queuedHalfway, second])
+  })
+
+  it('keeps the latest error or cancellation until the model is downloaded', async () => {
+    mocks.openFileDownload.mockRejectedValueOnce(new Error('offline'))
+    const service = new LocalModelService()
+    const recorder = recordEvents(service)
+
+    await downloadModel({ recorder, service })
+    expect(service.listDownloads()).toEqual([lastProgressOf(recorder, MODEL_ID)])
+
+    await downloadModel({ expectedCount: 2, recorder, service })
+    expect(service.listDownloads()).toEqual([])
+  })
+})
+
+// a download whose verification is held until the test settles it
+const startHeldVerification = async (): Promise<{
+  fail: (error: Error) => void
+  recorder: Recorder
+  service: LocalModelService
+  succeed: () => void
+}> => {
+  const held = { fail: (_error: Error): void => {}, succeed: (): void => {} }
+  mocks.engineVerifyModel.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        held.succeed = resolve
+        held.fail = reject
+      }),
+  )
+  const service = new LocalModelService()
+  const recorder = recordEvents(service)
+  void service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, ...SOURCE })
+  await waitForState(recorder, MODEL_ID, 'verifying')
+
+  return {
+    fail: (error) => {
+      held.fail(error)
+    },
+    recorder,
+    service,
+    succeed: () => {
+      held.succeed()
+    },
+  }
+}
+
+describe('LocalModelService paused during verification', () => {
+  it.each([new Error('the engine did not become ready'), new LocalEngineStoppedError()])(
+    'keeps the model when verification then fails with %s, and verifies again on resume',
+    async (error) => {
+      const { fail, recorder, service } = await startHeldVerification()
+
+      service.pauseDownloads()
+      fail(error)
+      await waitForState(recorder, MODEL_ID, 'queued')
+
+      expect(installedWeights(MODEL_ID)).toEqual(FULL_WEIGHTS)
+      expect(mocks.engineVerifyModel).toHaveBeenCalledTimes(1)
+
+      service.resumeDownloads()
+      await waitForDownloadEnd(recorder, MODEL_ID)
+
+      expect(distinctStatesOf(recorder, MODEL_ID).slice(-3)).toEqual(['queued', 'verifying', 'done'])
+      expect(mocks.openFileDownload).toHaveBeenCalledTimes(1)
+      expect(mocks.engineVerifyModel).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  it('verifies again at once when already resumed, and removes a model that fails a second time', async () => {
+    const { fail, recorder, service } = await startHeldVerification()
+    mocks.engineVerifyModel.mockRejectedValueOnce(new Error('bad model'))
+
+    service.pauseDownloads()
+    service.resumeDownloads()
+    fail(new Error('the engine did not become ready'))
+    await waitForDownloadEnd(recorder, MODEL_ID)
+
+    expect(lastProgressOf(recorder, MODEL_ID)).toMatchObject({
+      errorMessage: 'The engine could not load this model: bad model',
+      state: 'error',
+    })
+    expect(fs.existsSync(modelPath(MODEL_ID))).toBe(false)
+  })
+
+  it('lets a user cancel win over the pause', async () => {
+    const { fail, recorder, service } = await startHeldVerification()
+
+    service.pauseDownloads()
+    await service.cancelDownload({ modelId: MODEL_ID })
+    fail(new Error('the engine did not become ready'))
+    await waitForDownloadEnd(recorder, MODEL_ID)
+
+    expect(lastProgressOf(recorder, MODEL_ID)?.state).toBe('cancelled')
+    expect(fs.existsSync(modelPath(MODEL_ID))).toBe(false)
+  })
+})
+
+describe('LocalModelService cancel of a paused job whose files cannot be removed', () => {
+  it('keeps the model id reserved until the removal settles, then reports cancelled and logs the failure', async () => {
+    const { recorder, service } = await startStalledDownload()
+    service.pauseDownloads()
+    await waitForState(recorder, MODEL_ID, 'queued')
+    let rejectRemoval = (_error: Error): void => {}
+    const removal = vi.spyOn(LocalModelDal.prototype, 'removeDir').mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectRemoval = reject
+        }),
+    )
+
+    const cancelled = service.cancelDownload({ modelId: MODEL_ID })
+    service.resumeDownloads()
+
+    expect(() => service.download({ modelId: MODEL_ID, providerId: PROVIDER_ID, ...SOURCE })).toThrow(
+      'already queued or downloading',
+    )
+    rejectRemoval(new Error('busy'))
+
+    await expect(cancelled).resolves.toBe(true)
+    expect(lastProgressOf(recorder, MODEL_ID)?.state).toBe('cancelled')
+    expect(mocks.openFileDownload).toHaveBeenCalledTimes(1)
+    expect(mocks.logger.warn).toHaveBeenCalledWith(
+      `The files of the cancelled download of "${MODEL_ID}" could not be removed.`,
+      expect.anything(),
+    )
+    removal.mockRestore()
+    expect(await downloadModel({ expectedCount: 2, recorder, service })).toMatchObject({ state: 'done' })
+  })
+})
+
+describe('LocalModelService auto-allow of a downloaded model', () => {
+  const allowedModelsOf = (): string[][] => {
+    return mocks.settings.llmProviders.map((provider) => provider.allowedModels)
+  }
+
+  it('allows the model for the requesting provider only, before it reports done and the new list', async () => {
+    mocks.settings = settingsWith([localProvider(), localProvider({ id: 'p-other' })])
+    const service = new LocalModelService()
+    const recorder = recordEvents(service)
+    const seenAllowed: string[][][] = []
+    service.events.on('downloadChange', (progress: LocalModelDownloadProgress) => {
+      if (progress.state === 'done') {
+        seenAllowed.push(allowedModelsOf())
+      }
+    })
+    service.events.on('modelsChange', () => {
+      seenAllowed.push(allowedModelsOf())
+    })
+
+    await downloadModel({ recorder, service })
+
+    expect(seenAllowed).toEqual([
+      [[MODEL_ID], []],
+      [[MODEL_ID], []],
+    ])
+  })
+
+  it('keeps the provider of a job that was paused', async () => {
+    mocks.settings = settingsWith([localProvider()])
+    const { recorder, service } = await startStalledDownload()
+
+    service.pauseDownloads()
+    service.resumeDownloads()
+    await waitForDownloadEnd(recorder, MODEL_ID)
+
+    expect(allowedModelsOf()).toEqual([[MODEL_ID]])
+  })
+
+  it.each([
+    ['that already lists it', localProvider({ allowedModels: [MODEL_ID] })],
+    ['that is not a Local one', ollamaProvider({ id: PROVIDER_ID })],
+    ['that is gone', localProvider({ id: 'p-other' })],
+  ])('saves nothing for a provider %s', async (_label, provider) => {
+    mocks.settings = settingsWith([provider])
+    const service = new LocalModelService()
+
+    await downloadModel({ recorder: recordEvents(service), service })
+
+    expect(mocks.settingsUpdate).not.toHaveBeenCalled()
   })
 })

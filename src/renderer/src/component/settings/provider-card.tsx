@@ -253,6 +253,7 @@ export function ProviderCard(props: {
           onChange={(allowedModels) => {
             onChange({ ...provider, allowedModels })
           }}
+          providerId={provider.id}
           providerName={provider.name}
         />
       )

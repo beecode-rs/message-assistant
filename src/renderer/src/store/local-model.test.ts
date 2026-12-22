@@ -47,6 +47,7 @@ const apiMock = vi.hoisted(() => {
     getAppCapabilities: vi.fn(),
     getLocalEngineStatus: vi.fn(),
     inspectLocalModelRepo: vi.fn(),
+    listLocalModelDownloads: vi.fn(),
     listLocalModels: vi.fn(),
     modelListeners,
     onLocalEngineStatusChanged: vi.fn((cb: unknown) => {
@@ -76,6 +77,7 @@ vi.mock('#src/renderer/src/api', () => ({
     getAppCapabilities: apiMock.getAppCapabilities,
     getLocalEngineStatus: apiMock.getLocalEngineStatus,
     inspectLocalModelRepo: apiMock.inspectLocalModelRepo,
+    listLocalModelDownloads: apiMock.listLocalModelDownloads,
     listLocalModels: apiMock.listLocalModels,
     onLocalEngineStatusChanged: apiMock.onLocalEngineStatusChanged,
     onLocalModelDownloadChanged: apiMock.onLocalModelDownloadChanged,
@@ -113,8 +115,10 @@ const progress = (overrides: Partial<LocalModelDownloadProgress> = {}): LocalMod
     errorMessage: null,
     modelId: catalogModel.id,
     receivedBytes: 0,
+    repoId: catalogModel.repoId,
     state: 'queued',
     totalBytes: 0,
+    weightPath: catalogModel.weightPath,
     ...overrides,
   }
 }
@@ -139,6 +143,7 @@ beforeEach(() => {
   apiMock.getAppCapabilities.mockResolvedValue(supportedCapabilities)
   apiMock.getLocalEngineStatus.mockResolvedValue(idleEngineStatus)
   apiMock.inspectLocalModelRepo.mockResolvedValue(repo)
+  apiMock.listLocalModelDownloads.mockResolvedValue([])
   apiMock.listLocalModels.mockResolvedValue([gemmaOnDisk])
   apiMock.removeLocalModel.mockResolvedValue(true)
 })
@@ -217,6 +222,111 @@ describe('LocalModelStore.load', () => {
     expect(apiMock.onLocalModelDownloadChanged).toHaveBeenCalledTimes(1)
     expect(apiMock.onLocalEngineStatusChanged).toHaveBeenCalledTimes(1)
     expect(apiMock.unsubscribe).not.toHaveBeenCalled()
+  })
+})
+
+describe('LocalModelStore.load download snapshot', () => {
+  const resumed = progress({ receivedBytes: 40, state: 'downloading', totalBytes: 100 })
+  const queued = progress({ modelId: customModel.id })
+
+  const loadWhileSnapshotIsPending = async (params: {
+    events: LocalModelDownloadProgress[]
+  }): Promise<LocalModelStoreHook> => {
+    const { events } = params
+    const store = await loadFreshStore()
+    const resolvers: ((downloads: LocalModelDownloadProgress[]) => void)[] = []
+    apiMock.listLocalModelDownloads.mockReturnValue(
+      new Promise((resolve) => {
+        resolvers.push(resolve)
+      }),
+    )
+    const loading = store.getState().load()
+    const onDownloadChanged = apiMock.downloadListeners[0] as (download: LocalModelDownloadProgress) => void
+    events.forEach((event) => {
+      onDownloadChanged(event)
+    })
+    resolvers[0]?.([resumed, queued])
+    await loading
+
+    return store
+  }
+
+  it('restores the downloads the main process is still working on', async () => {
+    const store = await loadFreshStore()
+    apiMock.listLocalModelDownloads.mockResolvedValue([resumed, queued])
+
+    await store.getState().load()
+
+    expect(store.getState().downloads).toEqual([resumed, queued])
+  })
+
+  it('keeps a live event that arrived while the snapshot was in flight over the snapshot entry', async () => {
+    const live = progress({ receivedBytes: 70, state: 'downloading', totalBytes: 100 })
+
+    const store = await loadWhileSnapshotIsPending({ events: [live] })
+
+    expect(store.getState().downloads).toEqual([live, queued])
+  })
+
+  it('does not bring back a download that reported done while the snapshot was in flight', async () => {
+    const store = await loadWhileSnapshotIsPending({ events: [progress({ state: 'done' })] })
+
+    expect(store.getState().downloads).toEqual([queued])
+  })
+
+  it('leaves the tracked downloads as they are when the snapshot fails', async () => {
+    const store = await loadFreshStore()
+    store.getState().replaceDownloadProgress(resumed)
+    apiMock.listLocalModelDownloads.mockRejectedValue(new Error('main process is gone'))
+
+    await store.getState().load()
+
+    expect(store.getState().downloads).toEqual([resumed])
+    expect(store.getState().models).toEqual([gemmaOnDisk])
+  })
+})
+
+describe('LocalModelStore.load against newer changes', () => {
+  const loadWhileModelsArePending = async (params: {
+    change: (store: LocalModelStoreHook) => Promise<void>
+  }): Promise<LocalModelStoreHook> => {
+    const { change } = params
+    const store = await loadFreshStore()
+    const resolvers: ((models: LocalModel[]) => void)[] = []
+    apiMock.listLocalModels.mockReturnValue(
+      new Promise((resolve) => {
+        resolvers.push(resolve)
+      }),
+    )
+    const loading = store.getState().load()
+    await change(store)
+    resolvers[0]?.([gemmaOnDisk, customModel])
+    await loading
+
+    return store
+  }
+
+  it('keeps live models and a live engine status that arrived while the load was in flight', async () => {
+    const liveStatus: LocalEngineStatus = { isActive: true, modelId: customModel.id }
+
+    const store = await loadWhileModelsArePending({
+      change: async (hook) => {
+        hook.getState().replaceModels([customModel])
+        hook.getState().replaceEngineStatus(liveStatus)
+      },
+    })
+
+    expect(store.getState()).toMatchObject({ engineStatus: liveStatus, models: [customModel] })
+  })
+
+  it('does not bring back a model removed while the load was in flight', async () => {
+    const store = await loadWhileModelsArePending({
+      change: async (hook) => {
+        await hook.getState().removeModel({ modelId: gemmaOnDisk.id })
+      },
+    })
+
+    expect(store.getState().models).toEqual([customModel])
   })
 })
 
@@ -320,11 +430,12 @@ describe('LocalModelStore.downloadCatalogModel', () => {
   })
 
   it('passes the id, the repository and the weight path of the catalog entry, and nothing else', async () => {
-    await store.getState().downloadCatalogModel({ model: catalogModel })
+    await store.getState().downloadCatalogModel({ model: catalogModel, providerId: 'p1' })
 
     expect(apiMock.downloadLocalModel).toHaveBeenCalledTimes(1)
     expect(apiMock.downloadLocalModel).toHaveBeenCalledWith({
       modelId: catalogModel.id,
+      providerId: 'p1',
       repoId: catalogModel.repoId,
       weightPath: catalogModel.weightPath,
     })
@@ -334,7 +445,7 @@ describe('LocalModelStore.downloadCatalogModel', () => {
   it('rejects when the main process does not start the download', async () => {
     apiMock.downloadLocalModel.mockResolvedValue(false)
 
-    await expect(store.getState().downloadCatalogModel({ model: catalogModel })).rejects.toThrow(
+    await expect(store.getState().downloadCatalogModel({ model: catalogModel, providerId: 'p1' })).rejects.toThrow(
       'The download could not be started.',
     )
   })
@@ -343,7 +454,9 @@ describe('LocalModelStore.downloadCatalogModel', () => {
     const mainProcessError = new Error("Error invoking remote method 'local:download': Error: Disk full")
     apiMock.downloadLocalModel.mockRejectedValueOnce(mainProcessError)
 
-    await expect(store.getState().downloadCatalogModel({ model: catalogModel })).rejects.toBe(mainProcessError)
+    await expect(store.getState().downloadCatalogModel({ model: catalogModel, providerId: 'p1' })).rejects.toBe(
+      mainProcessError,
+    )
   })
 })
 
@@ -355,11 +468,12 @@ describe('LocalModelStore.downloadRepoModel', () => {
   })
 
   it('passes the model id and the weight path of the option together with the repository', async () => {
-    await store.getState().downloadRepoModel({ option: downloadOption, repoId: repo.repoId })
+    await store.getState().downloadRepoModel({ option: downloadOption, providerId: 'p1', repoId: repo.repoId })
 
     expect(apiMock.downloadLocalModel).toHaveBeenCalledTimes(1)
     expect(apiMock.downloadLocalModel).toHaveBeenCalledWith({
       modelId: downloadOption.modelId,
+      providerId: 'p1',
       repoId: repo.repoId,
       weightPath: downloadOption.weightPath,
     })
@@ -368,18 +482,18 @@ describe('LocalModelStore.downloadRepoModel', () => {
   it('rejects when the main process does not start the download', async () => {
     apiMock.downloadLocalModel.mockResolvedValue(false)
 
-    await expect(store.getState().downloadRepoModel({ option: downloadOption, repoId: repo.repoId })).rejects.toThrow(
-      'The download could not be started.',
-    )
+    await expect(
+      store.getState().downloadRepoModel({ option: downloadOption, providerId: 'p1', repoId: repo.repoId }),
+    ).rejects.toThrow('The download could not be started.')
   })
 
   it('rejects with the error of the main process as it arrived', async () => {
     const mainProcessError = new Error("Error invoking remote method 'local:download': Error: Disk full")
     apiMock.downloadLocalModel.mockRejectedValueOnce(mainProcessError)
 
-    await expect(store.getState().downloadRepoModel({ option: downloadOption, repoId: repo.repoId })).rejects.toBe(
-      mainProcessError,
-    )
+    await expect(
+      store.getState().downloadRepoModel({ option: downloadOption, providerId: 'p1', repoId: repo.repoId }),
+    ).rejects.toBe(mainProcessError)
   })
 })
 

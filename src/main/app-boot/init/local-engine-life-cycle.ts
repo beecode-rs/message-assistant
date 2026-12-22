@@ -15,6 +15,7 @@ export class LocalEngineLifeCycle extends LifeCycle {
   }
 
   protected async _destroyFn(): Promise<void> {
+    localModelServiceSingleton().pauseDownloads()
     await localEngineServiceSingleton().stop()
   }
 }

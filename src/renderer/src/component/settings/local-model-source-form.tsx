@@ -127,7 +127,7 @@ export function LocalModelSourceForm(props: {
 
   function getCheckIcon(): React.JSX.Element {
     if (status.state === 'pending') {
-      return <Loader2 size={12} className="animate-spin" />
+      return <Loader2 size={12} className="motion-safe:animate-spin" />
     }
 
     return <Search size={12} />

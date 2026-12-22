@@ -11,6 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AnswerPage } from '#src/renderer/src/component/ask/answer-page'
 import { reactSsrHarnessSingleton } from '#src/renderer/src/component/settings/__tests__/react-ssr-harness'
+import {
+  type RenderedElement,
+  renderedTreeUtil,
+} from '#src/renderer/src/component/settings/__tests__/rendered-tree-util'
 import { type AskResult, AskState, type AskStatus, type Settings } from '#src/shared/types'
 
 vi.mock('react', async (importOriginal) => {
@@ -155,5 +159,60 @@ describe('AnswerPage response time', () => {
 
     expect(header).toContain('Local/ask-model')
     expect(header).not.toContain('2.5 s')
+  })
+})
+
+describe('AnswerPage copy feedback', () => {
+  const getCopyButton = (): RenderedElement<{ onClick: () => void }> => {
+    const view = reactSsrHarnessSingleton().render({ component: AnswerPage, props: {} })
+    const button = renderedTreeUtil.listElements({ node: view.tree }).find((element) => {
+      const children = element.props.children
+
+      return element.type === 'button' && Array.isArray(children) && (children as unknown[]).includes('Copy')
+    })
+    if (button === undefined) {
+      throw new Error('No copy button was rendered')
+    }
+
+    return button as RenderedElement<{ onClick: () => void }>
+  }
+
+  beforeEach(() => {
+    reactSsrHarnessSingleton().reset()
+    askStoreMock.result = answer
+    askStoreMock.status = { result: answer, state: AskState.DONE }
+    settingsStoreMock.settings = null
+    vi.stubGlobal('document', documentMock)
+    vi.stubGlobal('window', windowMock)
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn() }, platform: '' })
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('clears the pending feedback timer when the page unmounts', () => {
+    getCopyButton().props.onClick()
+    expect(vi.getTimerCount()).toBe(1)
+
+    reactSsrHarnessSingleton().unmount()
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('restarts the feedback timer on a repeated copy', () => {
+    const copy = getCopyButton().props.onClick
+    copy()
+    vi.advanceTimersByTime(1000)
+
+    copy()
+
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(1000)
+    expect(reactSsrHarnessSingleton().render({ component: AnswerPage, props: {} }).html).toContain('Copied')
+    vi.advanceTimersByTime(500)
+    expect(reactSsrHarnessSingleton().render({ component: AnswerPage, props: {} }).html).not.toContain('Copied')
   })
 })

@@ -57,6 +57,12 @@ class UpdateCheckFailure extends Error {
 }
 
 export class UpdateService {
+  protected _downloadAbortController?: AbortController
+
+  protected _downloadLastActivityAt = 0
+
+  protected _downloadLastNotifiedAt = 0
+
   protected readonly _downloadListeners = new Set<(progress: UpdateDownloadProgress) => void>()
 
   protected readonly _listeners = new Set<(status: UpdateStatus) => void>()
@@ -74,6 +80,12 @@ export class UpdateService {
     latestVersion: null,
     releaseUrl: '',
     state: 'idle',
+  }
+
+  abortDownload(): void {
+    this._downloadAbortController?.abort(
+      new Error('The update download was interrupted because the computer went to sleep. Try again.'),
+    )
   }
 
   async checkNow(): Promise<UpdateStatus> {
@@ -102,20 +114,23 @@ export class UpdateService {
       throw new Error(busyStatusMessage)
     }
 
-    const release = await this._fetchLatestRelease()
-    const status = this._toUpdateStatus({ release })
-    this._setStatus(status)
+    this._setDownloadStatus({ receivedBytes: 0, state: 'downloading', totalBytes: 0 })
 
-    if (status.state !== 'updateAvailable') {
-      throw new Error(`No update available (latest known version: ${status.latestVersion ?? 'unknown'})`)
+    try {
+      return await this._downloadLatestRelease()
+    } catch (error) {
+      this._setDownloadStatus({
+        ...this._downloadStatus,
+        errorMessage: this._toErrorMessage({ error }),
+        state: 'error',
+      })
+
+      throw error
     }
-    if (status.asset === null) {
-      await shell.openExternal(status.releaseUrl)
+  }
 
-      return { filePath: null, outcome: 'release-page' }
-    }
-
-    return await this._downloadAsset({ asset: status.asset })
+  getDownloadStatus(): UpdateDownloadProgress {
+    return this._downloadStatus
   }
 
   getStatus(): UpdateStatus {
@@ -152,13 +167,35 @@ export class UpdateService {
     app.exit(0)
   }
 
+  protected _abortStalledDownload(): void {
+    const { downloadIdleTimeoutMs } = constant().update
+
+    if (Date.now() - this._downloadLastActivityAt < downloadIdleTimeoutMs) {
+      return
+    }
+    const idleSeconds = Math.round(downloadIdleTimeoutMs / 1000)
+
+    this._downloadAbortController?.abort(
+      new Error(`The update download stopped because no data arrived for ${String(idleSeconds)} seconds. Try again.`),
+    )
+  }
+
   protected _addReceivedBytes(params: { bytes: number }): void {
     const { bytes } = params
-
-    this._setDownloadStatus({
+    const progress = {
       ...this._downloadStatus,
       receivedBytes: this._downloadStatus.receivedBytes + bytes,
-    })
+    }
+
+    this._downloadLastActivityAt = Date.now()
+
+    if (Date.now() - this._downloadLastNotifiedAt < constant().update.downloadProgressIntervalMs) {
+      this._downloadStatus = progress
+
+      return
+    }
+
+    this._setDownloadStatus(progress)
   }
 
   protected async _downloadAsset(params: { asset: UpdateAsset }): Promise<UpdateDownloadResult> {
@@ -175,16 +212,7 @@ export class UpdateService {
     })
 
     try {
-      const response = await fetch(asset.url)
-      if (!response.ok) {
-        throw new Error(`Update download failed with status ${String(response.status)}`)
-      }
-
-      this._setDownloadStatus({
-        ...this._downloadStatus,
-        totalBytes: this._toContentLength({ response }),
-      })
-      await pipeline(this._toProgressReadable({ response }), createWriteStream(partialFilePath))
+      await this._transferAsset({ asset, partialFilePath })
       await rename(partialFilePath, filePath)
       await this._installDownloadedUpdate({ appImagePath, filePath, installType: this._toInstallType() })
 
@@ -192,12 +220,6 @@ export class UpdateService {
     } catch (error) {
       await rm(partialFilePath, { force: true }).catch(() => {
         return undefined
-      })
-
-      this._setDownloadStatus({
-        ...this._downloadStatus,
-        errorMessage: this._toErrorMessage({ error }),
-        state: 'error',
       })
 
       throw error
@@ -260,6 +282,24 @@ export class UpdateService {
 
     await shell.openPath(filePath)
     this._setDownloadStatus({ ...this._downloadStatus, state: 'completed' })
+  }
+
+  protected async _downloadLatestRelease(): Promise<UpdateDownloadResult> {
+    const release = await this._fetchLatestRelease()
+    const status = this._toUpdateStatus({ release })
+    this._setStatus(status)
+
+    if (status.state !== 'updateAvailable') {
+      throw new Error(`No update available (latest known version: ${status.latestVersion ?? 'unknown'})`)
+    }
+    if (status.asset === null) {
+      await shell.openExternal(status.releaseUrl)
+      this._setDownloadStatus({ receivedBytes: 0, state: 'idle', totalBytes: 0 })
+
+      return { filePath: null, outcome: 'release-page' }
+    }
+
+    return await this._downloadAsset({ asset: status.asset })
   }
 
   protected async _fetchLatestRelease(): Promise<GithubReleaseResponse> {
@@ -327,6 +367,7 @@ export class UpdateService {
   }
 
   protected _setDownloadStatus(progress: UpdateDownloadProgress): void {
+    this._downloadLastNotifiedAt = Date.now()
     this._downloadStatus = progress
     this._downloadListeners.forEach((cb) => {
       cb(progress)
@@ -372,6 +413,26 @@ export class UpdateService {
     }
 
     return contentLength
+  }
+
+  protected async _streamAssetToFile(params: {
+    asset: UpdateAsset
+    partialFilePath: string
+    signal: AbortSignal
+  }): Promise<void> {
+    const { asset, partialFilePath, signal } = params
+    const response = await fetch(asset.url, { signal })
+
+    if (!response.ok) {
+      throw new Error(`Update download failed with status ${String(response.status)}`)
+    }
+
+    this._downloadLastActivityAt = Date.now()
+    this._setDownloadStatus({
+      ...this._downloadStatus,
+      totalBytes: this._toContentLength({ response }),
+    })
+    await pipeline(this._toProgressReadable({ response }), createWriteStream(partialFilePath), { signal })
   }
 
   protected async _toDebInstallResult(params: {
@@ -600,6 +661,32 @@ export class UpdateService {
       latestVersion,
       releaseUrl: release.html_url ?? '',
       state: this._toUpdateState({ currentVersion, latestVersion }),
+    }
+  }
+
+  protected async _transferAsset(params: { asset: UpdateAsset; partialFilePath: string }): Promise<void> {
+    const { asset, partialFilePath } = params
+    const abortController = new AbortController()
+
+    this._downloadAbortController = abortController
+    this._downloadLastActivityAt = Date.now()
+
+    const stallCheckTimer = setInterval(() => {
+      this._abortStalledDownload()
+    }, constant().update.downloadStallCheckIntervalMs)
+    stallCheckTimer.unref()
+
+    try {
+      await this._streamAssetToFile({ asset, partialFilePath, signal: abortController.signal })
+    } catch (error) {
+      abortController.signal.throwIfAborted()
+
+      throw error
+    } finally {
+      clearInterval(stallCheckTimer)
+      if (this._downloadAbortController === abortController) {
+        this._downloadAbortController = undefined
+      }
     }
   }
 }

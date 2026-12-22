@@ -187,7 +187,7 @@ export function ProviderModelList(props: {
 
   function getLoadIcon(): React.JSX.Element {
     if (isLoading) {
-      return <RefreshCw size={12} className="animate-spin" />
+      return <RefreshCw size={12} className="motion-safe:animate-spin" />
     }
 
     return <RefreshCw size={12} />

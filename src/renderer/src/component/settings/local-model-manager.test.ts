@@ -7,10 +7,10 @@
 // Handlers are read again from every fresh render, because each render creates its own ones.
 // Covered: which line a catalog model gets (on disk over an active or a failed download, then an
 // active download, a failed download and finally the plain download offer), the custom models and
-// downloads, also a failed one that stays listed with its id and its message, with a Retry only
-// while the start is remembered, the start, cancel and remove actions with their arguments and the
-// messages they show with the IPC prefix stripped, the allow-list toggling and confirmation before
-// a removal, and the model a download started here ticks by itself once it shows up on disk.
+// downloads, also a failed one that stays listed with its id, its message and a Retry built from
+// what the download itself reports, the start, cancel and remove actions with their arguments and
+// the messages they show with the IPC prefix stripped, the allow-list toggling and confirmation
+// before a removal, and that ticking a finished download is left to the main process.
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -58,6 +58,7 @@ vi.mock('#src/renderer/src/store/local-model', () => ({
 type ManagerProps = {
   allowedModels: string[]
   onChange: (allowedModels: string[]) => void
+  providerId: string
   providerName: string
 }
 
@@ -93,13 +94,22 @@ const toDownload = (
   modelId: string,
   overrides: Partial<LocalModelDownloadProgress> = {},
 ): LocalModelDownloadProgress => {
-  return { errorMessage: null, modelId, receivedBytes: 0, state: 'queued', totalBytes: 0, ...overrides }
+  return {
+    errorMessage: null,
+    modelId,
+    receivedBytes: 0,
+    repoId: customRepoId,
+    state: 'queued',
+    totalBytes: 0,
+    weightPath: customOption.weightPath,
+    ...overrides,
+  }
 }
 
 const renderManager = (overrides: Partial<ManagerProps> = {}): RenderedView => {
   return reactSsrHarnessSingleton().render({
     component: LocalModelManager,
-    props: { allowedModels: [], onChange: onChangeMock, providerName: 'This Mac', ...overrides },
+    props: { allowedModels: [], onChange: onChangeMock, providerId: 'p1', providerName: 'This Mac', ...overrides },
   })
 }
 
@@ -389,6 +399,17 @@ describe('LocalModelManager custom models', () => {
     expect(view.html).not.toContain('Retry')
   })
 
+  it('cancels a custom download that this window did not start', async () => {
+    storeMock.downloads = [toDownload(customModel.id, { state: 'downloading' })]
+
+    renderedTreeUtil
+      .getRequiredElement<{ onCancel: () => void }>({ node: renderManager().tree, type: LocalDownloadProgress })
+      .props.onCancel()
+    await flushPromises()
+
+    expect(storeMock.cancelDownload).toHaveBeenCalledWith({ modelId: customModel.id })
+  })
+
   it('does not list a cancelled custom download', () => {
     storeMock.downloads = [toDownload(customModel.id, { state: 'cancelled' })]
 
@@ -400,15 +421,14 @@ describe('LocalModelManager custom models', () => {
 })
 
 describe('LocalModelManager failed custom download', () => {
-  it('keeps a failed custom download listed, with its id and its message, but offers no retry when its start is not remembered', () => {
+  it('keeps a failed custom download listed, with its id, its message and a retry', () => {
     storeMock.downloads = [toDownload(customModel.id, { errorMessage: 'Not enough space', state: 'error' })]
 
     const view = renderManager()
 
     expect(view.html).toContain(customModel.id)
     expect(getCustomDownloadError(view.tree, customModel.id)).toBe('Not enough space')
-    expect(getCustomRetryButton(view.tree, customModel.id)).toBeUndefined()
-    expect(view.html).not.toContain('Retry')
+    expect(getCustomRetryButton(view.tree, customModel.id)).toBeDefined()
   })
 
   it('shows a generic message when a failed custom download carries none', () => {
@@ -466,37 +486,40 @@ describe('LocalModelManager failed custom download', () => {
 })
 
 describe('LocalModelManager custom download retry', () => {
-  it('offers a retry on a failed custom download that was started here, and retries with the same option and repository', async () => {
-    await startCustomDownload()
-    storeMock.downloads = [toDownload(customModel.id, { errorMessage: 'Not enough space', state: 'error' })]
+  const failedDownload = toDownload(customModel.id, { errorMessage: 'Not enough space', state: 'error' })
 
-    expect(getCustomRetryButton(renderManager().tree, customModel.id)).toBeDefined()
-
+  const retry = async (): Promise<void> => {
     getCustomRetryButton(renderManager().tree, customModel.id)?.props.onClick()
     await flushPromises()
+  }
 
-    expect(storeMock.downloadRepoModel).toHaveBeenCalledTimes(2)
-    expect(storeMock.downloadRepoModel).toHaveBeenLastCalledWith({ option: customOption, repoId: customRepoId })
+  it('retries a failed download this window did not start, with what the download reports', async () => {
+    storeMock.downloads = [failedDownload]
+
+    await retry()
+
+    expect(storeMock.downloadRepoModel).toHaveBeenCalledTimes(1)
+    expect(storeMock.downloadRepoModel).toHaveBeenCalledWith({
+      option: { modelId: customOption.modelId, weightPath: customOption.weightPath },
+      providerId: 'p1',
+      repoId: customRepoId,
+    })
   })
 
-  it('shows the message of a rejected retry, without the IPC prefix, in the line at the top of the section', async () => {
-    await startCustomDownload()
-    storeMock.downloads = [toDownload(customModel.id, { errorMessage: 'Not enough space', state: 'error' })]
+  it('shows the message of a rejected retry, without the IPC prefix, and can retry again', async () => {
+    storeMock.downloads = [failedDownload]
     storeMock.downloadRepoModel.mockRejectedValueOnce(
       new Error("Error invoking remote method 'local:download': Error: Disk full"),
     )
 
-    getCustomRetryButton(renderManager().tree, customModel.id)?.props.onClick()
-    await flushPromises()
+    await retry()
 
-    const rejectedView = renderManager()
-    expect(getAmberMessages(rejectedView.tree)).toEqual(['Disk full', 'Not enough space'])
-    expect(rejectedView.html).not.toContain('Error invoking remote method')
-    expect(getCustomRetryButton(rejectedView.tree, customModel.id)).toBeDefined()
+    expect(getAmberMessages(renderManager().tree)).toEqual(['Disk full', 'Not enough space'])
+    expect(renderManager().html).not.toContain('Error invoking remote method')
 
-    getCustomRetryButton(rejectedView.tree, customModel.id)?.props.onClick()
-    await flushPromises()
+    await retry()
 
+    expect(storeMock.downloadRepoModel).toHaveBeenCalledTimes(2)
     expect(getAmberMessages(renderManager().tree)).toEqual(['Not enough space'])
   })
 
@@ -515,31 +538,6 @@ describe('LocalModelManager custom download retry', () => {
     expect(view.html).not.toContain('Retry')
     expect(getAmberMessages(view.tree)).toEqual([])
   })
-
-  it('ticks a custom model by itself once a download started here shows up on disk', async () => {
-    await startCustomDownload()
-
-    expect(onChangeMock).not.toHaveBeenCalled()
-
-    storeMock.models = [customModel]
-    renderManager()
-
-    expect(onChangeMock).toHaveBeenCalledTimes(1)
-    expect(onChangeMock).toHaveBeenLastCalledWith([customModel.id])
-  })
-
-  it('keeps ticking the model by itself after a retry', async () => {
-    await startCustomDownload()
-    storeMock.downloads = [toDownload(customModel.id, { errorMessage: 'Not enough space', state: 'error' })]
-    getCustomRetryButton(renderManager().tree, customModel.id)?.props.onClick()
-    await flushPromises()
-
-    storeMock.models = [customModel]
-    renderManager()
-
-    expect(onChangeMock).toHaveBeenCalledTimes(1)
-    expect(onChangeMock).toHaveBeenLastCalledWith([customModel.id])
-  })
 })
 
 describe('LocalModelManager download actions', () => {
@@ -548,7 +546,7 @@ describe('LocalModelManager download actions', () => {
     await flushPromises()
 
     expect(storeMock.downloadCatalogModel).toHaveBeenCalledTimes(1)
-    expect(storeMock.downloadCatalogModel).toHaveBeenCalledWith({ model: largeModel })
+    expect(storeMock.downloadCatalogModel).toHaveBeenCalledWith({ model: largeModel, providerId: 'p1' })
   })
 
   it('asks the store to retry a catalog model whose download failed', async () => {
@@ -557,7 +555,7 @@ describe('LocalModelManager download actions', () => {
     getCatalogButton(renderManager().tree, smallModel).props.onClick()
     await flushPromises()
 
-    expect(storeMock.downloadCatalogModel).toHaveBeenCalledWith({ model: smallModel })
+    expect(storeMock.downloadCatalogModel).toHaveBeenCalledWith({ model: smallModel, providerId: 'p1' })
   })
 
   it('asks the store to cancel the download of the model in progress', async () => {
@@ -626,7 +624,11 @@ describe('LocalModelManager download actions', () => {
     await startCustomDownload()
 
     expect(storeMock.downloadRepoModel).toHaveBeenCalledTimes(1)
-    expect(storeMock.downloadRepoModel).toHaveBeenCalledWith({ option: customOption, repoId: customRepoId })
+    expect(storeMock.downloadRepoModel).toHaveBeenCalledWith({
+      option: customOption,
+      providerId: 'p1',
+      repoId: customRepoId,
+    })
   })
 })
 
@@ -641,41 +643,21 @@ describe('LocalModelManager allow list', () => {
     expect(onChangeMock).toHaveBeenLastCalledWith(['other'])
   })
 
-  it('ticks a model by itself once a download it started shows up on disk', async () => {
+  it('leaves ticking a finished download to the main process', async () => {
     getCatalogButton(renderManager().tree, largeModel).props.onClick()
     await flushPromises()
+
+    storeMock.models = [toOnDiskModel(largeModel)]
+    renderManager()
 
     expect(onChangeMock).not.toHaveBeenCalled()
-
-    storeMock.models = [toOnDiskModel(largeModel)]
-    renderManager()
-    expect(onChangeMock).toHaveBeenCalledTimes(1)
-    expect(onChangeMock).toHaveBeenLastCalledWith([largeModel.id])
-
-    renderManager({ allowedModels: [largeModel.id] })
-    renderManager({ allowedModels: [largeModel.id] })
-    expect(onChangeMock).toHaveBeenCalledTimes(1)
-  })
-
-  it('does not tick a model again once the user unticks it afterwards', async () => {
-    getCatalogButton(renderManager().tree, largeModel).props.onClick()
-    await flushPromises()
-    storeMock.models = [toOnDiskModel(largeModel)]
-    renderManager()
-
-    getRow(renderManager({ allowedModels: [largeModel.id] }).tree, largeModel.id)?.props.onToggle()
-    renderManager({ allowedModels: [] })
-
-    expect(onChangeMock).toHaveBeenCalledTimes(2)
-    expect(onChangeMock).toHaveBeenNthCalledWith(1, [largeModel.id])
-    expect(onChangeMock).toHaveBeenNthCalledWith(2, [])
   })
 })
 
 describe('LocalModelManager remove action', () => {
   const allowedModels = [largeModel.id, 'other']
 
-  it('asks for confirmation before removing a model, then removes it and unticks it', async () => {
+  it('asks for confirmation before removing a model, then leaves the unticking to the main process', async () => {
     storeMock.models = [toOnDiskModel(largeModel)]
 
     getRow(renderManager({ allowedModels }).tree, largeModel.id)?.props.onRemove()
@@ -696,7 +678,7 @@ describe('LocalModelManager remove action', () => {
 
     expect(storeMock.removeModel).toHaveBeenCalledTimes(1)
     expect(storeMock.removeModel).toHaveBeenCalledWith({ modelId: largeModel.id })
-    expect(onChangeMock).toHaveBeenLastCalledWith(['other'])
+    expect(onChangeMock).not.toHaveBeenCalled()
     expect(getConfirmDialog(renderManager({ allowedModels }).tree)).toBeUndefined()
   })
 
